@@ -119,7 +119,7 @@ public final class Regression {
         check(w.drainOutputs().isEmpty() && w.lanes().stream()
                 .allMatch(l -> w.read(l).orElseThrow().piece().isEmpty()), "phantom batch");
     }
-    public static void main(String[] args) {
+    public static void main(String[] args) throws java.io.IOException {
         for (int teeth : new int[]{40,20}) run("ratio-" + teeth, () -> {
             Workshop w = gearing(teeth);
             check(w.speed(ROOT) > 0, "no drive");
@@ -230,5 +230,6 @@ public final class Regression {
             check(Replay.trace(true).lines().skip(1).allMatch(s -> s.contains(",STALLED,")), "stall trace");
         });
         System.out.println(passed + " cases passed");
+        PortChecks.run();
     }
 }

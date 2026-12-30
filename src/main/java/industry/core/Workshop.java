@@ -59,6 +59,20 @@ public final class Workshop {
     private List<Nip> nips = List.of();
     private DriveNetwork drive = new DriveNetwork(Map.of(), Map.of());
     private boolean dirty;
+    private long ticks;
+    private final List<Tachometer> instruments = new ArrayList<>();
+
+    /** 逻辑探头可与实体部件共用坐标，测量不改变惯量、扭矩和物料路径。 */
+    public Tachometer watchSpeed(Pos source, Pos receiver, int periodTicks) {
+        Tachometer probe = new Tachometer(source, receiver, periodTicks);
+        instruments.add(probe);
+        probe.bind(parts.get(source), false);
+        return probe;
+    }
+
+    public void detach(Tachometer probe) {
+        if (instruments.remove(probe)) probe.bind(null, true);
+    }
 
     public Workshop() {
         this(ProductCatalog.defaults());
@@ -117,6 +131,8 @@ public final class Workshop {
         stations = fresh;
         // 在恢复旧工位之后绑定，防止路径仍指向已丢弃的临时工位。
         for (Station station : stations.values()) station.bind(stations, parts);
+        for (Tachometer probe : instruments)
+            probe.bind(parts.get(probe.source()), replaced.contains(probe.source()));
         replaced.clear();
         dirty = false;
     }
@@ -176,6 +192,8 @@ public final class Workshop {
         for (Station station : stations.values()) station.load(torques);
         long loaded = timing == null ? 0 : System.nanoTime();
         drive.step(DT, torques);
+        ticks++;
+        for (int i = 0; i < instruments.size(); i++) instruments.get(i).update(ticks, drive);
         long solved = timing == null ? 0 : System.nanoTime();
         for (Station station : stations.values()) station.advance(drive, DT);
         // 所有工位完成本刻运动后再交接，防止一刻内跨过多道工序。
