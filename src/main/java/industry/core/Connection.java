@@ -9,7 +9,17 @@ import static industry.core.Port.*;
  * 成功后旋转端口给出 ω₂/ω₁，物料端口给出允许通过的最大宽度，信号端口给出采样周期。
  */
 public sealed interface Connection {
-    record Drive(double ratio) implements Connection {}
+    record Drive(double ratio) implements Connection {
+        private static final Optional<Connection> DIRECT = Optional.of(new Drive(1));
+        private static final Optional<Connection> REVERSED = Optional.of(new Drive(-1));
+
+        private static Optional<Connection> compile(double ratio) {
+            if (ratio == 1) return DIRECT;
+            if (ratio == -1) return REVERSED;
+            if (ratio == 0 || !Double.isFinite(ratio)) return Optional.empty();
+            return Optional.of(new Drive(ratio));
+        }
+    }
     record Passage(double widthM) implements Connection {}
     record Sampling(Quantity quantity, int periodTicks) implements Connection {}
 
@@ -33,7 +43,7 @@ public sealed interface Connection {
                 case BELT_SURFACE -> normal != Axis.Y && normal != x.axis() ? x.size()/y.size() : 0;
                 default -> 0;
             };
-            if (ratio != 0 && Double.isFinite(ratio)) return Optional.of(new Drive(ratio));
+            return Drive.compile(ratio);
         }
         if (out instanceof Material x && in instanceof Material y)
             return Optional.of(new Passage(Math.min(x.widthM(), y.widthM())));

@@ -7,7 +7,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeSet;
+import java.util.SortedMap;
 
 /** 每个刚性连通分量只有一个转动自由度。所有轴的正方向均取对应坐标轴的正向。 */
 final class DriveNetwork {
@@ -16,8 +16,9 @@ final class DriveNetwork {
     private final Map<Pos, Member> members = new HashMap<>();
     private final List<Rotor> rotors = new ArrayList<>();
 
-    DriveNetwork(Map<Pos, Part> parts, Map<Pos, Double> previousSpeeds) {
-        for (Pos seed : new TreeSet<>(parts.keySet())) {
+    DriveNetwork(SortedMap<Pos, Part> parts, Map<Pos, Double> previousSpeeds) {
+        // Workshop 已按坐标排序。直接使用现有顺序，避免每次重建再复制全部格点。
+        for (Pos seed : parts.keySet()) {
             if (parts.get(seed).kind() == Kind.FRAME || members.containsKey(seed)) continue;
             build(seed, parts, previousSpeeds);
         }

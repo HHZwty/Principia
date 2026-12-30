@@ -51,13 +51,13 @@ public final class Workshop {
 
     private static final double DT = 1.0 / 20;
     private final ProductCatalog catalog;
-    private final Map<Pos, Part> parts = new TreeMap<>();
+    private final TreeMap<Pos, Part> parts = new TreeMap<>();
     private final Map<Pos, Double> torques = new HashMap<>();
     private final List<Output> outputs = new ArrayList<>();
     private final Set<Pos> replaced = new HashSet<>();
     private Map<Lane, Station> stations = new LinkedHashMap<>();
     private List<Nip> nips = List.of();
-    private DriveNetwork drive = new DriveNetwork(Map.of(), Map.of());
+    private DriveNetwork drive = new DriveNetwork(parts, Map.of());
     private boolean dirty;
     private long ticks;
     private final List<Tachometer> instruments = new ArrayList<>();
