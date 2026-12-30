@@ -159,10 +159,22 @@ public final class Workshop {
     }
 
     public void tick() {
+        tick(null);
+    }
+
+    /** 无渲染基准使用，常规 tick 不读取时钟。 */
+    static final class Timings {
+        long loadNs, driveNs, transportNs;
+    }
+
+    void tick(Timings timing) {
         rebuild();
+        long start = timing == null ? 0 : System.nanoTime();
         torques.clear();
         for (Station station : stations.values()) station.load(torques);
+        long loaded = timing == null ? 0 : System.nanoTime();
         drive.step(DT, torques);
+        long solved = timing == null ? 0 : System.nanoTime();
         for (Station station : stations.values()) station.advance(drive, DT);
         // 所有工位完成本刻运动后再交接，防止一刻内跨过多道工序。
         for (Station station : stations.values()) {
@@ -176,6 +188,11 @@ public final class Workshop {
                 outputs.add(new Output(next, Reason.EXIT, result, catalog.classify(result)));
             }
             // 下游已满、宽度不足或出口被实体占用时，成品留在原工位等待。
+        }
+        if (timing != null) {
+            timing.loadNs = loaded - start;
+            timing.driveNs = solved - loaded;
+            timing.transportNs = System.nanoTime() - solved;
         }
     }
 
