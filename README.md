@@ -1,0 +1,23 @@
+# PRINCIPIA · 工业原理
+
+独立机械仿真内核，M0 版本。当前没有 Minecraft 入口，生成的 JAR 不能放进 mods 目录。
+
+[开发路线](PLAN.md) · [M0 实验报告](docs/m0/REPORT.md) · [性能原始数据](docs/m0/baseline.csv)
+
+## 本地运行
+
+在仓库根目录使用 PowerShell 和 JDK 17 或更新版本。构建脚本优先读取 -Jdk 参数、JAVA_HOME、工作区相邻的 tools/jdk，最后在 PATH 查找。仅使用 JDK 自带工具，目标为 Java 17，无需在线下载依赖。
+
+~~~powershell
+./build.ps1 build    # 生成 build/principia-core.jar
+./build.ps1 test     # 运行全部回归场景，失败返回非零退出码
+./build.ps1 replay   # 生成 build/rolling.csv 与 build/stall.csv
+./build.ps1 bench    # 生成 build/baseline.csv
+./build.ps1 all      # 顺序执行测试、回放和基准
+~~~
+
+场景搭建见 [Scenes.java](src/test/java/industry/core/Scenes.java)，仿真入口见 [Workshop.java](src/main/java/industry/core/Workshop.java)。新建场景时每刻由外部调用 tick()，只在 feed 返回 true 时扣料，每刻收取 drainOutputs() 返回的出料和退料。
+
+## 版本管理
+
+main 保存已验收里程碑。每阶段从 main 切分支，按功能提交，通过验收后合并并打注释标签。prototype-pre-m0 对应原始代码，v0.0.1-m0 对应第一份可复现实验基线。对照旧版时可用 git worktree add --detach ../principia-reference v0.0.1-m0，避免覆盖当前工作。build 目录只放本地结果，里程碑数据保存到 docs 下的独立目录。

@@ -9,6 +9,11 @@ import static industry.core.Scenes.*;
 public final class Replay {
     private Replay() {}
 
+    private static String location(Lane lane) {
+        Pos p = lane.pos();
+        return p.x() + ":" + p.y() + ":" + p.z() + "/" + lane.axis();
+    }
+
     static String trace(boolean stalled) {
         Workshop w = new Workshop();
         rolls(w, ROOT, .49, 3, stalled ? 10000 : 40000, false);
@@ -26,7 +31,7 @@ public final class Replay {
             Workpiece p = exit == null ? after.piece().orElse(null) : exit.piece();
             csv.append(tick).append(',').append(feed ? "feed" : "").append(',')
                     .append(w.speed(ROOT)).append(',').append(before.requiredForce()).append(',')
-                    .append(exit != null ? "0:0:1/Z" : p == null ? "" : "0:0:0/Z").append(',')
+                    .append(p == null ? "" : location(exit == null ? ENTRY : exit.location())).append(',')
                     .append(exit == null ? after.state().name() : exit.reason().name()).append(',')
                     .append(exit == null ? after.progress() : 1.0).append(',')
                     .append(p == null ? ",," : p.mass() + "," + p.thickness() + "," + p.length())
