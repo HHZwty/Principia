@@ -1,0 +1,73 @@
+package industry.core;
+
+import java.util.Objects;
+
+/**
+ * 一格部件。axis 指向旋转轴正向，角速度遵循右手定则。
+ * 单位依次为 kg·m²、N·m·s/rad、齿数、m、rad/s、N·m。工厂方法里的数值是游戏初值。
+ */
+public record Part(Kind kind, Axis axis, double inertia, double drag, int teeth,
+                   double radius, double targetSpeed, double maxTorque) {
+    public Part {
+        Objects.requireNonNull(kind);
+        Objects.requireNonNull(axis);
+        if (!Double.isFinite(inertia) || !Double.isFinite(drag) || drag < 0
+                || (kind == Kind.FRAME ? inertia != 0 : inertia <= 0)) {
+            throw new IllegalArgumentException("活动部件需要正惯量，阻尼不得为负");
+        }
+        if (!Double.isFinite(targetSpeed) || !Double.isFinite(maxTorque) || maxTorque < 0
+                || (kind != Kind.MOTOR && (maxTorque != 0 || targetSpeed != 0))) {
+            throw new IllegalArgumentException("无效的驱动参数");
+        }
+        if (kind == Kind.GEAR ? teeth < 1 || teeth >= 80 : teeth != 0) {
+            throw new IllegalArgumentException("相邻齿轮齿数之和须为 80，单轮范围为 1~79");
+        }
+        if (kind == Kind.BELT && axis == Axis.Y) {
+            throw new IllegalArgumentException("水平输送带要求水平辊轴");
+        }
+        boolean surface = kind == Kind.SMOOTH_ROLL || kind == Kind.TOOTHED_ROLL || kind == Kind.BELT;
+        if (surface ? !(radius > 0 && radius <= 0.5) : radius != 0) {
+            throw new IllegalArgumentException("辊或带轮半径须在 (0, 0.5] m 内，其余部件填 0");
+        }
+    }
+
+    public boolean isRoll() {
+        return kind == Kind.SMOOTH_ROLL || kind == Kind.TOOTHED_ROLL;
+    }
+
+    /** 无需电网的实验动力源。负速度反转，零扭矩断开动力。 */
+    public static Part motor(Axis axis, double targetSpeed, double maxTorque) {
+        return new Part(Kind.MOTOR, axis, 25, 0.2, 0, 0, targetSpeed, maxTorque);
+    }
+
+    public static Part shaft(Axis axis) {
+        return new Part(Kind.SHAFT, axis, 2, 0.05, 0, 0, 0, 0);
+    }
+
+    public static Part bearing(Axis axis) {
+        return new Part(Kind.BEARING, axis, 1, 0.02, 0, 0, 0, 0);
+    }
+
+    public static Part frame() {
+        return new Part(Kind.FRAME, Axis.Y, 0, 0, 0, 0, 0, 0);
+    }
+
+    public static Part flywheel(Axis axis, double inertia) {
+        return new Part(Kind.FLYWHEEL, axis, inertia, 0.1, 0, 0, 0, 0);
+    }
+
+    public static Part gear(Axis axis, int teeth) {
+        return new Part(Kind.GEAR, axis, 0.02 * teeth * teeth, 0.1, teeth, 0, 0, 0);
+    }
+
+    /** 以一米长实心钢圆柱估算各段惯量。 */
+    public static Part roll(Axis axis, double radius, boolean toothed) {
+        double inertia = 0.5 * 7850 * Math.PI * Math.pow(radius, 4);
+        return new Part(toothed ? Kind.TOOTHED_ROLL : Kind.SMOOTH_ROLL,
+                axis, inertia, 0.5, 0, radius, 0, 0);
+    }
+
+    public static Part belt(Axis axis, double radius) {
+        return new Part(Kind.BELT, axis, 1, 0.1, 0, radius, 0, 0);
+    }
+}
