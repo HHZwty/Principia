@@ -1,6 +1,8 @@
 # PRINCIPIA · 工业原理
 
-独立机械仿真内核，M0 版本。当前没有 Minecraft 入口，生成的 JAR 不能放进 mods 目录。
+独立机械仿真内核，M0.5 版本。当前没有 Minecraft 入口，生成的 JAR 不能放进 mods 目录。
+
+[统一端口与转速表用法](docs/m05/PORTS.md) · [M0.5 迁移对照](docs/m05/REPORT.md) · Git 标签 v0.0.2-m05
 
 [开发路线](PLAN.md) · [M0 实验报告](docs/m0/REPORT.md) · [性能原始数据](docs/m0/baseline.csv)
 
