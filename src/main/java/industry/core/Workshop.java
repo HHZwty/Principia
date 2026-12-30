@@ -115,6 +115,8 @@ public final class Workshop {
             }
         }
         stations = fresh;
+        // 在恢复旧工位之后绑定，防止路径仍指向已丢弃的临时工位。
+        for (Station station : stations.values()) station.bind(stations, parts);
         replaced.clear();
         dirty = false;
     }
@@ -178,12 +180,8 @@ public final class Workshop {
         for (Station station : stations.values()) station.advance(drive, DT);
         // 所有工位完成本刻运动后再交接，防止一刻内跨过多道工序。
         for (Station station : stations.values()) {
-            if (!station.ready()) continue;
-            Lane next = station.lane.next(station.direction());
-            Station receiver = stations.get(next);
-            if (receiver != null) {
-                station.transferTo(receiver);
-            } else if (!parts.containsKey(next.pos())) {
+            Lane next = station.dispatch();
+            if (next != null) {
                 Workpiece result = station.extract();
                 outputs.add(new Output(next, Reason.EXIT, result, catalog.classify(result)));
             }

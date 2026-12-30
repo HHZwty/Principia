@@ -5,7 +5,31 @@ import java.util.Map;
 import static industry.core.Workshop.State.*;
 
 /** 一个辊隙或一格输送带，容量一批。工件整批通过后再提交变形，避免半成品被重复结算。 */
-final class Station {
+final class Station implements IndustrialModule {
+    private final Port.Material opening;
+    private Route negative, positive;
+
+    private record Route(Lane next, Station receiver, double widthM) {}
+
+    @Override
+    public Port port(Axis normal, int side, Port.Domain domain) {
+        return normal == lane.axis() && domain == Port.Domain.MATERIAL ? opening : null;
+    }
+
+    void bind(Map<Lane, Station> stations, Map<Pos, Part> parts) {
+        negative = route(-1, stations, parts);
+        positive = route(1, stations, parts);
+    }
+
+    // null 表示阻塞，无 receiver 的通路才是真正的外部出口。
+    private Route route(int sign, Map<Lane, Station> stations, Map<Pos, Part> parts) {
+        Lane next = lane.next(sign);
+        Station target = stations.get(next);
+        if (target == null)
+            return parts.containsKey(next.pos()) ? null : new Route(next, null, opening.widthM());
+        var link = Connection.between(lane.pos(), this, next.pos(), target, Port.Domain.MATERIAL);
+        return link.orElse(null) instanceof Connection.Passage p ? new Route(next,target,p.widthM()) : null;
+    }
     final Lane lane;
     private final Nip nip;
     private final Part belt;
@@ -16,12 +40,14 @@ final class Station {
     private Workshop.State state = EMPTY;
 
     Station(Nip nip) {
+        this.opening = new Port.Material(nip.width(), Port.Direction.BOTH);
         this.lane = Lane.of(nip);
         this.nip = nip;
         this.belt = null;
     }
 
     Station(Pos pos, Part belt) {
+        this.opening = new Port.Material(1, Port.Direction.BOTH);
         this.lane = new Lane(pos, belt.axis() == Axis.X ? Axis.Z : Axis.X);
         this.nip = null;
         this.belt = belt;
@@ -29,13 +55,17 @@ final class Station {
 
     boolean occupied() { return piece != null; }
     boolean ready() { return state == OUTPUT_BLOCKED; }
-    int direction() { return direction; }
     boolean sameStructure(Station other) {
         return java.util.Objects.equals(nip, other.nip) && java.util.Objects.equals(belt, other.belt);
     }
 
-    void transferTo(Station next) {
-        if (ready() && next.insert(piece, direction)) extract();
+    Lane dispatch() {
+        if (!ready()) return null;
+        Route route = direction > 0 ? positive : negative;
+        if (route == null || piece.width() > route.widthM()) return null;
+        if (route.receiver() == null) return route.next();
+        if (route.receiver().insert(piece, direction)) extract();
+        return null;
     }
 
     private double travel() {
@@ -50,7 +80,7 @@ final class Station {
 
     /** false 表示未接收，物料所有权留在上游。 */
     boolean insert(Workpiece input, int sign) {
-        if (occupied() || input.width() > (nip == null ? 1 : nip.width())) return false;
+        if (occupied() || input.width() > opening.widthM()) return false;
         if (sign != -1 && sign != 1) throw new IllegalArgumentException("方向取 ±1");
         if (nip != null && nip.gap() > 0) {
             plan = Deformation.plan(input, nip.gap(), nip.a().radius(), nip.b().radius(),

@@ -23,18 +23,6 @@ final class DriveNetwork {
         }
     }
 
-    private static double ratio(Part a, Part b, Axis direction) {
-        if (b == null || b.kind() == Kind.FRAME || a.axis() != b.axis()) return 0;
-        if (direction == a.axis()) return 1;
-        // 同一条水平皮带的各滚筒表面线速度相等。
-        if (direction != Axis.Y && a.kind() == Kind.BELT && b.kind() == Kind.BELT)
-            return a.radius() / b.radius();
-        // 两齿轮节圆半径之和须等于相邻格的轴距。外啮合反转。
-        if (a.kind() == Kind.GEAR && b.kind() == Kind.GEAR && a.teeth() + b.teeth() == 80)
-            return -(double) a.teeth() / b.teeth();
-        return 0;
-    }
-
     private void build(Pos seed, Map<Pos, Part> parts, Map<Pos, Double> previousSpeeds) {
         Rotor rotor = new Rotor();
         Map<Pos, Double> ratios = new LinkedHashMap<>();
@@ -44,12 +32,15 @@ final class DriveNetwork {
         double scale = 1;
         while (!queue.isEmpty()) {
             Pos p = queue.removeFirst();
+            Part part = parts.get(p);
             for (Axis axis : Axis.values()) {
                 for (int sign = -1; sign <= 1; sign += 2) {
                     Pos q = p.offset(axis, sign);
-                    double factor = ratio(parts.get(p), parts.get(q), axis);
-                    if (factor == 0) continue;
-                    double next = ratios.get(p) * factor;
+                    Part other = parts.get(q);
+                    if (other == null) continue;
+                    var link = Connection.between(p, part, q, other, Port.Domain.ROTATION);
+                    if (!(link.orElse(null) instanceof Connection.Drive drive)) continue;
+                    double next = ratios.get(p) * drive.ratio();
                     // 极端传动比超出可计算范围时，锁定整个分量并继续标记相连部件。
                     if (!Double.isFinite(next) || next == 0) {
                         rotor.locked = true;

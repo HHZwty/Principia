@@ -7,7 +7,27 @@ import java.util.Objects;
  * 单位依次为 kg·m²、N·m·s/rad、齿数、m、rad/s、N·m。工厂方法里的数值是游戏初值。
  */
 public record Part(Kind kind, Axis axis, double inertia, double drag, int teeth,
-                   double radius, double targetSpeed, double maxTorque) {
+                   double radius, double targetSpeed, double maxTorque) implements IndustrialModule {
+    private static final Port.Signal SPEED = new Port.Signal(
+            Port.Quantity.ANGULAR_SPEED, Port.Direction.OUT, 0);
+    private static final Port.Rotation[] AXLES = {
+            new Port.Rotation(Axis.X, Port.Geometry.AXLE, 0),
+            new Port.Rotation(Axis.Y, Port.Geometry.AXLE, 0),
+            new Port.Rotation(Axis.Z, Port.Geometry.AXLE, 0)
+    };
+
+    @Override
+    public Port port(Axis normal, int side, Port.Domain domain) {
+        if (kind == Kind.FRAME) return null;
+        if (domain == Port.Domain.SIGNAL) return normal == axis ? SPEED : null;
+        if (domain != Port.Domain.ROTATION) return null;
+        if (normal == axis) return AXLES[axis.ordinal()];
+        if (kind == Kind.GEAR) return new Port.Rotation(axis, Port.Geometry.PITCH_CONTACT, teeth);
+        if (kind == Kind.BELT && normal != Axis.Y)
+            return new Port.Rotation(axis, Port.Geometry.BELT_SURFACE, radius);
+        return null;
+    }
+
     public Part {
         Objects.requireNonNull(kind);
         Objects.requireNonNull(axis);
