@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -21,6 +22,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 
 /**
  * 光学引擎第一版：格点构件、静态端口、只在结构变化时编译的光路、逐频段稳态求解。
@@ -70,6 +72,23 @@ public final class OpticalWorld {
     public record Network(Pos anchor, List<Member> members, List<Link> links,
                           Balance balance, boolean unstable) {}
 
+    /** 观察断点跨过的连接。outgoing=true 表示从本段指向外面，false 表示从外面指入本段。 */
+    public record Boundary(boolean outgoing, Pos from, Facing direction, Pos target, Spectrum flux) {}
+
+    /** 分段能量账：emitted + inflow = absorbed + blocked + escaped + unstable + outflow。 */
+    public record SegmentBalance(Spectrum emitted, Spectrum inflow, Spectrum absorbed,
+                                 Spectrum blocked, Spectrum escaped, Spectrum unstable,
+                                 Spectrum outflow) {
+        public boolean conserved(double tolerance) {
+            return emitted.plus(inflow).closeTo(
+                    absorbed.plus(blocked).plus(escaped).plus(unstable).plus(outflow), tolerance);
+        }
+    }
+
+    /** 观察断点切出的网络片段；断点本身不改变求解器结果，只改变展示范围。 */
+    public record Segment(Pos anchor, List<Member> members, List<Link> links,
+                          List<Boundary> boundaries, SegmentBalance balance, boolean unstable) {}
+
     private record Envelope(double radius, double divergence) {}
     private record OutKey(Pos pos, Facing face) {}
     private record InKey(Pos pos, Facing face) {}
@@ -115,6 +134,7 @@ public final class OpticalWorld {
     private double[][] nodeFlux = new double[0][];
     private Map<Pos, Pos> componentAnchor = Map.of();
     private Map<Pos, List<Pos>> components = Map.of();
+    private final Set<OutKey> breakpoints = new HashSet<>();
     private Balance balance = new Balance(Spectrum.ZERO, Spectrum.ZERO,
             Spectrum.ZERO, Spectrum.ZERO, Spectrum.ZERO);
     private boolean dirty = true;
@@ -222,6 +242,12 @@ public final class OpticalWorld {
             }
             if (node.target == null && node.distance == 0) node.distance = maxRange;
         }
+
+        Set<OutKey> validBreakpoints = new HashSet<>();
+        for (Node node : built) {
+            if (node.target != null && node.accepted) validBreakpoints.add(new OutKey(node.pos, node.face));
+        }
+        breakpoints.retainAll(validBreakpoints);
 
         Map<InKey, List<Integer>> upstream = new HashMap<>();
         for (int i = 0; i < built.size(); i++) {
@@ -494,6 +520,14 @@ public final class OpticalWorld {
             }
         }
 
+        Set<Pos> unstableAnchors = new HashSet<>();
+        for (Pos p : nextUnstable) {
+            Pos anchor = componentAnchor.get(p);
+            if (anchor != null) unstableAnchors.add(anchor);
+        }
+        for (Map.Entry<Pos, Pos> entry : componentAnchor.entrySet()) {
+            if (unstableAnchors.contains(entry.getValue())) nextUnstable.add(entry.getKey());
+        }
         nodeFlux = flux;
         incident = Map.copyOf(nextIncident);
         outgoing = Map.copyOf(nextOutgoing);
@@ -640,6 +674,103 @@ public final class OpticalWorld {
                 spots.getOrDefault(pos, 0.0)));
     }
 
+    /** 观察断点标记在“某构件的某个出射面”对应的连接上；只影响展示，不影响求解。 */
+    public boolean isBreakpoint(Pos pos, Facing face) {
+        return breakpoints.contains(new OutKey(pos, face));
+    }
+
+    /** 设置或取消观察断点；必须指向一条当前有效且被目标接受的连接。 */
+    public boolean setBreakpoint(Pos pos, Facing face, boolean enabled) {
+        commit();
+        boolean valid = false;
+        for (Node node : nodes) {
+            if (node.pos.equals(pos) && node.face == face && node.target != null && node.accepted) {
+                valid = true;
+                break;
+            }
+        }
+        if (!valid) return false;
+        if (enabled) breakpoints.add(new OutKey(pos, face));
+        else breakpoints.remove(new OutKey(pos, face));
+        return true;
+    }
+
+    public int breakpointCount() {
+        return breakpoints.size();
+    }
+
+    /**
+     * 返回 seed 所在的观察段：沿结构连接遍历，但不跨过观察断点。
+     * 物理求解仍按完整连通分量进行；段内能量账包含跨断点的边界流入/流出。
+     */
+    public Optional<Segment> segmentAt(Pos seed) {
+        if (!parts.containsKey(seed)) return Optional.empty();
+        Map<Pos, List<Pos>> adjacency = new HashMap<>();
+        for (Node node : nodes) {
+            if (node.target == null || !node.accepted) continue;
+            if (breakpoints.contains(new OutKey(node.pos, node.face))) continue;
+            adjacency.computeIfAbsent(node.pos, key -> new ArrayList<>()).add(node.target);
+            adjacency.computeIfAbsent(node.target, key -> new ArrayList<>()).add(node.pos);
+        }
+        TreeSet<Pos> visited = new TreeSet<>();
+        ArrayDeque<Pos> queue = new ArrayDeque<>();
+        visited.add(seed);
+        queue.add(seed);
+        while (!queue.isEmpty()) {
+            Pos current = queue.removeFirst();
+            for (Pos next : adjacency.getOrDefault(current, List.of())) {
+                if (visited.add(next)) queue.add(next);
+            }
+        }
+        List<Member> members = new ArrayList<>();
+        Spectrum emitted = Spectrum.ZERO;
+        Spectrum absorbedTotal = Spectrum.ZERO;
+        boolean componentUnstable = false;
+        for (Pos pos : visited) {
+            OpticalPart part = parts.get(pos);
+            Reading reading = read(pos).orElseThrow();
+            double level = part.kind() == OpticalPart.Kind.SOURCE ? sourceLevel(pos) : 0;
+            members.add(new Member(pos, part, reading, level));
+            if (part.kind() == OpticalPart.Kind.SOURCE) emitted = emitted.plus(part.emission().times(level));
+            absorbedTotal = absorbedTotal.plus(reading.absorbed());
+            if (unstable.contains(pos)) componentUnstable = true;
+        }
+        List<Link> links = new ArrayList<>();
+        List<Boundary> boundaries = new ArrayList<>();
+        Spectrum blocked = Spectrum.ZERO;
+        Spectrum escaped = Spectrum.ZERO;
+        Spectrum outflow = Spectrum.ZERO;
+        Spectrum inflow = Spectrum.ZERO;
+        for (int i = 0; i < nodes.size(); i++) {
+            Node node = nodes.get(i);
+            boolean fromInside = visited.contains(node.pos);
+            boolean accepted = node.target != null && node.accepted;
+            boolean toInside = accepted && visited.contains(node.target);
+            Spectrum flux = i < nodeFlux.length ? spectrum(nodeFlux[i]) : Spectrum.ZERO;
+            boolean broken = breakpoints.contains(new OutKey(node.pos, node.face));
+            if (fromInside) {
+                Outcome outcome = node.target == null ? Outcome.ESCAPED
+                        : node.accepted ? Outcome.TRANSMITTED : Outcome.BLOCKED;
+                links.add(new Link(node.pos, node.face, Optional.ofNullable(node.target),
+                        node.distance, flux, outcome));
+                if (outcome == Outcome.BLOCKED) blocked = blocked.plus(flux);
+                else if (outcome == Outcome.ESCAPED) escaped = escaped.plus(flux);
+                else if (broken && !toInside) {
+                    outflow = outflow.plus(flux);
+                    boundaries.add(new Boundary(true, node.pos, node.face, node.target, flux));
+                }
+            } else if (accepted && toInside && broken) {
+                inflow = inflow.plus(flux);
+                boundaries.add(new Boundary(false, node.pos, node.face, node.target, flux));
+            }
+        }
+        Spectrum unstableLoss = componentUnstable ? emitted : Spectrum.ZERO;
+        SegmentBalance balance = new SegmentBalance(emitted, inflow, absorbedTotal,
+                blocked, escaped, unstableLoss, outflow);
+        return Optional.of(new Segment(visited.first(), List.copyOf(members), List.copyOf(links),
+                List.copyOf(boundaries), balance, componentUnstable));
+    }
+
     /** 返回位置所在的整个结构连通网络；孤立的光学构件也是一个只有自己的网络。 */
     public Optional<Network> networkAt(Pos pos) {
         Pos anchor = componentAnchor.get(pos);
@@ -706,7 +837,7 @@ public final class OpticalWorld {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (DataOutputStream out = new DataOutputStream(bytes)) {
             out.writeInt(0x4F505443);
-            out.writeInt(1);
+            out.writeInt(2);
             out.writeInt(maxRange);
             out.writeBoolean(min != null);
             if (min != null) {
@@ -732,6 +863,11 @@ public final class OpticalWorld {
                     writeSpectrum(out, state.sample.measured());
                 }
             }
+            out.writeInt(breakpoints.size());
+            for (OutKey key : breakpoints) {
+                writePos(out, key.pos());
+                out.writeUTF(key.face().name());
+            }
         }
         byte[] data = bytes.toByteArray();
         java.util.zip.CRC32 crc = new java.util.zip.CRC32();
@@ -751,7 +887,9 @@ public final class OpticalWorld {
         int stored = new DataInputStream(new ByteArrayInputStream(data, data.length - 4, 4)).readInt();
         if (stored != (int) crc.getValue()) throw new IOException("Optical checksum mismatch");
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(data, 0, data.length - 4))) {
-            if (in.readInt() != 0x4F505443 || in.readInt() != 1) throw new IOException("Unknown optical format");
+            if (in.readInt() != 0x4F505443) throw new IOException("Unknown optical format");
+            int version = in.readInt();
+            if (version != 1 && version != 2) throw new IOException("Unknown optical format");
             int range = in.readInt();
             Pos min = null, max = null;
             if (in.readBoolean()) {
@@ -782,6 +920,15 @@ public final class OpticalWorld {
                     Spectrum measured = readSpectrum(in);
                     if (tick < 0 || tick > world.ticks) throw new IOException("Invalid sample tick");
                     state.sample = new SensorSample(tick, measured);
+                }
+            }
+            if (version >= 2) {
+                int breakCount = in.readInt();
+                if (breakCount < 0) throw new IOException("Invalid breakpoint count");
+                for (int i = 0; i < breakCount; i++) {
+                    Pos pos = readPos(in);
+                    Facing face = Facing.valueOf(in.readUTF());
+                    if (!world.setBreakpoint(pos, face, true)) throw new IOException("Invalid breakpoint");
                 }
             }
             if (in.read() != -1) throw new IOException("Unexpected trailing data");

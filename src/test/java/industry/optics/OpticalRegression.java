@@ -379,6 +379,56 @@ public final class OpticalRegression {
             check(single.balance().emitted().isZero(), "isolated emitted");
         });
 
+        run("view-breakpoints", () -> {
+            OpticalWorld w = new OpticalWorld();
+            Pos source = p(0, 0, 0), splitter = p(1, 0, 0);
+            Pos straight = p(2, 0, 0), turned = p(1, 1, 0);
+            w.place(source, OpticalPart.source(POS_X, Spectrum.of(0, 100, 0, 0)));
+            w.place(splitter, OpticalPart.splitter(NEG_X, POS_Y, .5));
+            w.place(straight, OpticalPart.absorber(1000));
+            w.place(turned, OpticalPart.absorber(1000));
+            w.tick();
+            check(!w.setBreakpoint(splitter, Facing.POS_Z, true), "invalid face accepted");
+            check(w.setBreakpoint(splitter, POS_X, true), "breakpoint refused");
+            check(w.isBreakpoint(splitter, POS_X), "breakpoint not stored");
+            OpticalWorld.Segment left = w.segmentAt(splitter).orElseThrow();
+            check(left.members().size() == 3, "segment left members " + left.members().size());
+            check(left.balance().conserved(1e-9), "left not conserved " + left.balance());
+            near(left.balance().emitted().total(), 100);
+            near(left.balance().absorbed().total(), 50);
+            near(left.balance().outflow().total(), 50);
+            near(left.balance().inflow().total(), 0);
+            check(left.boundaries().size() == 1 && left.boundaries().get(0).outgoing(), "left boundary");
+            OpticalWorld.Segment right = w.segmentAt(straight).orElseThrow();
+            check(right.members().size() == 1, "segment right members");
+            check(right.balance().conserved(1e-9), "right not conserved " + right.balance());
+            near(right.balance().inflow().total(), 50);
+            near(right.balance().absorbed().total(), 50);
+            check(right.anchor().equals(straight), "right anchor");
+
+            check(w.setBreakpoint(splitter, POS_X, false), "remove breakpoint");
+            check(w.segmentAt(splitter).orElseThrow().members().size() == 4, "rejoin");
+            check(w.setBreakpoint(source, POS_X, true), "source breakpoint");
+            OpticalWorld.Segment sourceOnly = w.segmentAt(source).orElseThrow();
+            check(sourceOnly.members().size() == 1, "source segment");
+            check(sourceOnly.balance().conserved(1e-9), "source conserved " + sourceOnly.balance());
+            near(sourceOnly.balance().outflow().total(), 100);
+            OpticalWorld.Segment downstream = w.segmentAt(splitter).orElseThrow();
+            check(downstream.members().size() == 3, "downstream segment");
+            check(downstream.balance().conserved(1e-9), "downstream conserved " + downstream.balance());
+            near(downstream.balance().inflow().total(), 100);
+            try {
+                OpticalWorld restored = OpticalWorld.restore(w.snapshot());
+                check(restored.isBreakpoint(source, POS_X), "restored breakpoint missing");
+                check(restored.segmentAt(source).orElseThrow().members().size() == 1,
+                        "restored segmentation");
+                check(restored.segmentAt(splitter).orElseThrow().members().size() == 3,
+                        "restored downstream");
+            } catch (java.io.IOException failure) {
+                throw new AssertionError(failure);
+            }
+        });
+
         run("validation", () -> {
             boolean rejected = false;
             try {

@@ -49,7 +49,7 @@ boolean ok = w.balance().conserved(1e-9);
 
 - 结构：`place(pos, part)`、`remove(pos)`、`commit()`、`partsView()`、`part(pos)`。
 - 推进：`tick()`、`ticks()`、`setSourceLevel(pos, level)`、`sourceLevel(pos)`。
-- 读数：`read(pos)`、`temperatureC(pos)`、`balance()`、`beams()`（有光传播段）、`unstable(pos)`，以及 `networkAt(pos)` 返回所在结构连通网络的成员、结构连接（含无光段）和该分量能量账。
+- 读数：`read(pos)`、`temperatureC(pos)`、`balance()`、`beams()`（有光传播段）、`unstable(pos)`；`networkAt(pos)` 返回完整结构连通分量，`segmentAt(pos)` 返回按观察断点切出的分段；`setBreakpoint(pos, face, enabled)` 设置某条出射连接上的展示断点（不改变求解），分段能量账含边界流入/流出。
 - 常量：`DT = 1/20` 秒、`AMBIENT_C = 20`、`DEFAULT_RANGE = 64`。
 
 ## 第一版明确的边界

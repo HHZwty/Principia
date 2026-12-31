@@ -61,9 +61,9 @@ final class OpticalMenu extends AbstractContainerMenu {
         OpticalWorld world = OpticalData.of(server).lookup(seed);
         if (world == null) return;
         world.commit();
-        Optional<OpticalWorld.Network> network = world.networkAt(OpticalData.pos(seed));
-        if (network.isEmpty()) return;
-        OpticalPanel panel = OpticalPanel.of(containerId, world, network.get());
+        Optional<OpticalWorld.Segment> segment = world.segmentAt(OpticalData.pos(seed));
+        if (segment.isEmpty()) return;
+        OpticalPanel panel = OpticalPanel.of(containerId, world, segment.get());
         if (inv.player instanceof ServerPlayer player) PacketDistributor.sendToPlayer(player, panel);
         lastSent = server.getGameTime();
     }
@@ -80,8 +80,8 @@ final class OpticalMenu extends AbstractContainerMenu {
         OpticalWorld world = OpticalData.of(server).lookup(seed);
         if (world == null) return false;
         world.commit();
-        Optional<OpticalWorld.Network> network = world.networkAt(OpticalData.pos(seed));
-        if (network.isEmpty()) return false;
+        Optional<OpticalWorld.Segment> segment = world.segmentAt(OpticalData.pos(seed));
+        if (segment.isEmpty()) return false;
         boolean turn;
         int index;
         if (id >= TURN && id < TURN + ACTION_LIMIT) {
@@ -91,7 +91,7 @@ final class OpticalMenu extends AbstractContainerMenu {
             turn = false;
             index = id - SETTING;
         } else return false;
-        List<OpticalWorld.Member> members = network.get().members();
+        List<OpticalWorld.Member> members = segment.get().members();
         if (index < 0 || index >= members.size()) return false;
         Pos pos = members.get(index).pos();
         BlockPos at = OpticalData.block(pos);

@@ -30,6 +30,7 @@ public final class Principia {
     static final Supplier<net.minecraft.world.inventory.MenuType<OpticalMenu>> OPTICAL_MENU = MENUS.register("optical", () ->
         new net.minecraft.world.inventory.MenuType<>(OpticalMenu::new, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS));
     static final DeferredItem<Goggles> GOGGLES = ITEMS.register("engineer_goggles", () -> new Goggles());
+    static final DeferredItem<OpticalBreakTool> OPTICAL_BREAK = ITEMS.register("optical_breakpoint", () -> new OpticalBreakTool());
     static final List<DeferredBlock<MachineBlock>> PARTS = new ArrayList<>();
     static final List<DeferredBlock<OpticalBlock>> OPTICAL_PARTS = new ArrayList<>();
     static final DeferredItem<MillTool> PLAN = tool("mill_plan", MillTool.Mode.BUILD);

@@ -148,7 +148,8 @@ names={'mill_plan':('试验轧机搭建图','Rolling Mill Plan'),'wrench':('观�
  'optical_source':('光学光源','Optical Source'),'optical_mirror':('反射镜','Mirror'),
  'optical_splitter':('分光器','Beam Splitter'),'optical_filter':('滤光片','Optical Filter'),
  'optical_lens':('透镜','Lens'),'optical_sensor':('光学传感器','Optical Sensor'),
- 'optical_absorber':('光吸收体','Optical Absorber'),'optical_processor':('光学工艺头','Optical Process Head')}
+ 'optical_absorber':('光吸收体','Optical Absorber'),'optical_processor':('光学工艺头','Optical Process Head'),
+ 'optical_breakpoint':('光路断点器','Optical Breakpoint Tool')}
 for n in (20,40,60): names['gear_'+str(n)]=(f'{n} 齿齿轮',f'{n}-Tooth Gear')
 for name in names:
     if name in models:
@@ -232,3 +233,8 @@ for name,color in [('identification','#93dfff'),('kinematics','#60e4c6'),('dynam
     else:
         d.line((5,10,5,6,10,6,10,10),color); d.line((5,10,10,6),color); d.line((4,10,11,10),color)
     png('item/'+name+'_module',im)
+
+# 光路断点器：一条光路加两个铜色断点标记。
+im,d=icon(); d.line((2,13,11,4),'#73e3dd',3); d.line((2,13,11,4),'#d7ffff',1)
+d.rectangle((4,8,7,11),'#d79540',ink); d.rectangle((8,4,11,7),'#d79540',ink)
+d.line((5,9,6,10),'#ffe3a2'); d.line((9,5,10,6),'#ffe3a2'); png('item/optical_breakpoint',im)

@@ -30,6 +30,7 @@
   "block.principia.optical_sensor": "Optical Sensor",
   "block.principia.optical_absorber": "Optical Absorber",
   "block.principia.optical_processor": "Optical Process Head",
+  "item.principia.optical_breakpoint": "Optical Breakpoint Tool",
   "block.principia.gear_20": "20-Tooth Gear",
   "block.principia.gear_40": "40-Tooth Gear",
   "block.principia.gear_60": "60-Tooth Gear",

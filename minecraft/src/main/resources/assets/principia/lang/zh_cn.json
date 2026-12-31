@@ -30,6 +30,7 @@
   "block.principia.optical_sensor": "光学传感器",
   "block.principia.optical_absorber": "光吸收体",
   "block.principia.optical_processor": "光学工艺头",
+  "item.principia.optical_breakpoint": "光路断点器",
   "block.principia.gear_20": "20 齿齿轮",
   "block.principia.gear_40": "40 齿齿轮",
   "block.principia.gear_60": "60 齿齿轮",

@@ -1,6 +1,7 @@
 package principia;
 
 import industry.core.Pos;
+import industry.optics.Facing;
 import industry.optics.OpticalPart;
 import industry.optics.OpticalWorld;
 import java.io.IOException;
@@ -64,6 +65,22 @@ final class OpticalData extends SavedData {
         }
         if (block.type.isSource()) world.setSourceLevel(pos, block.level(state));
         setDirty();
+    }
+
+    /** 返回 1 表示已设置断点，2 表示已取消，0 表示该面不是有效出射连接。 */
+    static int toggleBreakpoint(ServerLevel level, BlockPos p, Facing face) {
+        BlockState state = level.getBlockState(p);
+        if (!(state.getBlock() instanceof OpticalBlock)) return 0;
+        OpticalData data = of(level);
+        data.sync(level, p, state);
+        OpticalWorld world = data.lookup(p);
+        if (world == null) return 0;
+        world.commit();
+        Pos pos = pos(p);
+        boolean enabled = !world.isBreakpoint(pos, face);
+        if (!world.setBreakpoint(pos, face, enabled)) return 0;
+        data.setDirty();
+        return enabled ? 1 : 2;
     }
 
     void remove(BlockPos p) {

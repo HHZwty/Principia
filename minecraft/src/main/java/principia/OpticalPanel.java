@@ -16,8 +16,9 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 
 /** 服务端发给正在看光路面板的玩家的有界网络视图；客户端只读显示。 */
 record OpticalPanel(int containerId, BlockPos anchor, int state, int memberCount,
-                    int sourceCount, int sinkCount, double emitted, double absorbed,
-                    double blocked, double escaped, double unstable, boolean unstableFlag,
+                    int sourceCount, int sinkCount, double emitted, double inflow,
+                    double absorbed, double blocked, double escaped, double outflow,
+                    double unstable, boolean unstableFlag,
                     List<Row> rows, List<LinkRow> links) implements CustomPacketPayload {
     record Row(BlockPos pos, int kind, int state, double level, double incident,
                double outgoing, double absorbed, double storedJ, boolean ready,
@@ -27,7 +28,7 @@ record OpticalPanel(int containerId, BlockPos anchor, int state, int memberCount
                double capPower, double capDose) {}
 
     record LinkRow(BlockPos from, int direction, Optional<BlockPos> hit, int distance,
-                   double flux, int outcome) {}
+                   double flux, int outcome, boolean breakpoint) {}
 
     private static final Type<OpticalPanel> TYPE = new Type<>(
             ResourceLocation.fromNamespaceAndPath(Principia.ID, "optical_panel"));
@@ -42,9 +43,11 @@ record OpticalPanel(int containerId, BlockPos anchor, int state, int memberCount
         buf.writeVarInt(panel.sourceCount);
         buf.writeVarInt(panel.sinkCount);
         buf.writeDouble(panel.emitted);
+        buf.writeDouble(panel.inflow);
         buf.writeDouble(panel.absorbed);
         buf.writeDouble(panel.blocked);
         buf.writeDouble(panel.escaped);
+        buf.writeDouble(panel.outflow);
         buf.writeDouble(panel.unstable);
         buf.writeBoolean(panel.unstableFlag);
         buf.writeVarInt(panel.rows.size());
@@ -83,6 +86,7 @@ record OpticalPanel(int containerId, BlockPos anchor, int state, int memberCount
             buf.writeVarInt(link.distance);
             buf.writeDouble(link.flux);
             buf.writeByte(link.outcome);
+            buf.writeBoolean(link.breakpoint);
         }
     }, buf -> {
         int container = buf.readVarInt();
@@ -92,9 +96,11 @@ record OpticalPanel(int containerId, BlockPos anchor, int state, int memberCount
         int sources = buf.readVarInt();
         int sinks = buf.readVarInt();
         double emitted = buf.readDouble();
+        double inflow = buf.readDouble();
         double absorbed = buf.readDouble();
         double blocked = buf.readDouble();
         double escaped = buf.readDouble();
+        double outflow = buf.readDouble();
         double unstable = buf.readDouble();
         boolean unstableFlag = buf.readBoolean();
         int rowCount = buf.readVarInt();
@@ -139,10 +145,13 @@ record OpticalPanel(int containerId, BlockPos anchor, int state, int memberCount
             int distance = buf.readVarInt();
             double flux = buf.readDouble();
             int outcome = buf.readUnsignedByte();
-            links.add(new LinkRow(from, direction, Optional.ofNullable(hit), distance, flux, outcome));
+            boolean breakpoint = buf.readBoolean();
+            links.add(new LinkRow(from, direction, Optional.ofNullable(hit), distance,
+                    flux, outcome, breakpoint));
         }
         return new OpticalPanel(container, anchor, state, members, sources, sinks, emitted,
-                absorbed, blocked, escaped, unstable, unstableFlag, List.copyOf(rows), List.copyOf(links));
+                inflow, absorbed, blocked, escaped, outflow, unstable, unstableFlag,
+                List.copyOf(rows), List.copyOf(links));
     });
 
     private static void writeSpectrum(FriendlyByteBuf buf, Spectrum spectrum) {
@@ -174,10 +183,10 @@ record OpticalPanel(int containerId, BlockPos anchor, int state, int memberCount
         event.registrar("2").playToClient(TYPE, CODEC, (panel, ctx) -> latest = panel);
     }
 
-    static OpticalPanel of(int containerId, OpticalWorld world, OpticalWorld.Network network) {
+    static OpticalPanel of(int containerId, OpticalWorld world, OpticalWorld.Segment segment) {
         List<Row> rows = new ArrayList<>();
         int sources = 0, sinks = 0;
-        for (OpticalWorld.Member member : network.members()) {
+        for (OpticalWorld.Member member : segment.members()) {
             OpticalPart part = member.part();
             OpticalWorld.Reading reading = member.reading();
             if (part.kind() == OpticalPart.Kind.SOURCE) sources++;
@@ -201,20 +210,28 @@ record OpticalPanel(int containerId, BlockPos anchor, int state, int memberCount
                     part.emission(), part.response(), capability, capPower, capDose));
         }
         List<LinkRow> links = new ArrayList<>();
-        for (OpticalWorld.Link link : network.links()) {
+        for (OpticalWorld.Link link : segment.links()) {
             links.add(new LinkRow(OpticalData.block(link.from()), link.direction().ordinal(),
                     link.hit().map(OpticalData::block), link.distance(), link.flux().total(),
-                    link.outcome().ordinal()));
+                    link.outcome().ordinal(), world.isBreakpoint(link.from(), link.direction())));
+        }
+        for (OpticalWorld.Boundary boundary : segment.boundaries()) {
+            if (boundary.outgoing()) continue;
+            links.add(new LinkRow(OpticalData.block(boundary.from()), boundary.direction().ordinal(),
+                    Optional.of(OpticalData.block(boundary.target())), 0, boundary.flux().total(),
+                    OpticalWorld.Outcome.TRANSMITTED.ordinal(), true));
         }
         int state;
-        if (network.unstable()) state = OpticalWorld.State.UNSTABLE.ordinal();
-        else if (network.balance().emitted().total() > 0) state = OpticalWorld.State.LIT.ordinal();
+        if (segment.unstable()) state = OpticalWorld.State.UNSTABLE.ordinal();
+        else if (segment.balance().emitted().plus(segment.balance().inflow()).total() > 0)
+            state = OpticalWorld.State.LIT.ordinal();
         else state = OpticalWorld.State.DARK.ordinal();
-        OpticalWorld.Balance balance = network.balance();
-        return new OpticalPanel(containerId, OpticalData.block(network.anchor()), state,
+        OpticalWorld.SegmentBalance balance = segment.balance();
+        return new OpticalPanel(containerId, OpticalData.block(segment.anchor()), state,
                 rows.size(), sources, sinks,
-                balance.emitted().total(), balance.absorbed().total(),
-                balance.blocked().total(), balance.escaped().total(),
-                balance.unstable().total(), network.unstable(), List.copyOf(rows), List.copyOf(links));
+                balance.emitted().total(), balance.inflow().total(),
+                balance.absorbed().total(), balance.blocked().total(),
+                balance.escaped().total(), balance.outflow().total(),
+                balance.unstable().total(), segment.unstable(), List.copyOf(rows), List.copyOf(links));
     }
 }

@@ -278,9 +278,9 @@ public final class OpticalScreen extends AbstractContainerScreen<OpticalMenu> {
         String count = current.memberCount() + " 元件 · " + current.sourceCount() + " 源 · " + current.sinkCount() + " 输出";
         text(g, count, 350 - font.width(count), 8, DIM, 180);
         String summary = String.format(Locale.ROOT,
-                "源 %.1f W → 吸收 %.1f · 阻挡 %.1f · 逸出 %.1f", current.emitted(),
-                current.absorbed(), current.blocked(), current.escaped());
-        if (current.unstableFlag()) summary += String.format(Locale.ROOT, " · 失稳 %.1f W", current.unstable());
+                "源%.1f + 界入%.1f → 吸%.1f 挡%.1f 逸%.1f 界出%.1f", current.emitted(),
+                current.inflow(), current.absorbed(), current.blocked(), current.escaped(), current.outflow());
+        if (current.unstableFlag()) summary += String.format(Locale.ROOT, " 失稳%.1f", current.unstable());
         text(g, summary, 14, 52, current.unstableFlag() ? BRASS : TEAL, 330);
 
         int start = page * ROWS;
@@ -299,8 +299,9 @@ public final class OpticalScreen extends AbstractContainerScreen<OpticalMenu> {
                 OpticalPanel.LinkRow link = current.links().get(start + i);
                 int y = ROW_START + i * ROW_H;
                 String target = link.hit().map(OpticalScreen::loc).orElse("逸出");
-                text(g, loc(link.from()) + " " + direction(link.direction()) + " → " + target,
-                        12, y, outcome(link.outcome()).equals("逸出") ? BRASS : WHITE, 330);
+                text(g, loc(link.from()) + " " + direction(link.direction()) + " → " + target
+                                + (link.breakpoint() ? " [断点]" : ""),
+                        12, y, link.breakpoint() || outcome(link.outcome()).equals("逸出") ? BRASS : WHITE, 330);
                 text(g, String.format(Locale.ROOT, "通量 %.2f W · 距离 %d 格 · %s",
                         link.flux(), link.distance(), outcome(link.outcome())), 12, y + 10, DIM, 330);
             }
@@ -318,6 +319,6 @@ public final class OpticalScreen extends AbstractContainerScreen<OpticalMenu> {
         }
         String pageText = (page + 1) + " / " + maxPage();
         text(g, pageText, 124, 212, DIM, 60);
-        text(g, "空手右键任意光学方块打开 · 扳手可快速读数与调档", 12, 230, BRASS, 336);
+        text(g, "空手右键打开 · 光路断点器点击出射面 · 扳手快捷调档", 12, 230, BRASS, 336);
     }
 }
