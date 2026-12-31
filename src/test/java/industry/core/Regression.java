@@ -277,6 +277,32 @@ public final class Regression {
             advance(w,80);
             check(w.read(ENTRY).orElseThrow().state()==WRONG_DIRECTION && w.extract(ENTRY).orElseThrow().equals(piece),"reverse recovery");
         });
+        run("stock geometry without axis changes", () -> {
+            check(StockShape.classify(1000,2,200,10)==StockShape.FOIL,"foil boundary");
+            check(StockShape.classify(1000,3,20000,10)==StockShape.STRIP,"strip boundary");
+            check(StockShape.classify(30,1000,150,10)==StockShape.THIN_PLATE,"thin boundary");
+            check(StockShape.classify(100,1000,500,10)==StockShape.PLATE,"medium boundary");
+            check(StockShape.classify(200,1000,1000,10)==StockShape.THICK_PLATE,"thick boundary");
+            check(StockShape.classify(100,10,20,1)==StockShape.FLAT_BAR,"flat boundary");
+            check(StockShape.classify(100,20,20,1)==StockShape.BAR,"square bar");
+            check(StockShape.classify(100,20,80,1)==StockShape.BLOCK,"compact block");
+            check(StockShape.classify(100000,20000,3905,1000)==StockShape.PLATE,"fractional length");
+        });
+        run("remnant survives rolling, transport, dismantling and save", () -> {
+            var cut=STOCK.reducedTo(.020).shear(.5).orElseThrow();
+            check(!cut.head().remnant() && cut.tail().remnant(),"wrong cut origin");
+            var reroll=cut.tail().reducedTo(.01);
+            check(reroll.remnant() && !reroll.shear(.5).orElseThrow().head().remnant(),"recut origin");
+            Workshop w=new Workshop();
+            w.place(ROOT,Part.belt(X,.25));
+            feed(w,ENTRY,1,reroll);
+            try {
+                w=Workshop.restore(w.snapshot());
+                w.remove(ROOT);
+                w=Workshop.restore(w.snapshot());
+            } catch(java.io.IOException e) { throw new AssertionError(e); }
+            check(only(w).piece().equals(reroll),"lost origin in refund");
+        });
         run("mechanical-shear limits and load", () -> {
             Workshop w=new Workshop();
             w.place(ROOT,Part.shear(X));
@@ -321,6 +347,7 @@ public final class Regression {
             check(out.size()==2,"duplicate or missing output");
             near(out.get(0).piece().length(),.5);
             near(out.get(1).piece().length(),.25);
+            check(!out.get(0).piece().remnant() && out.get(1).piece().remnant(),"wrong scrap identity");
             check(out.get(1).location().pos().equals(below),"wrong scrap port");
             near(first.mass()+out.get(0).piece().mass()+out.get(1).piece().mass(),sheet.mass());
         });

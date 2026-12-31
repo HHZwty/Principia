@@ -129,7 +129,17 @@ final class SaveChecks {
         }
     }
 
+    // Written by 525df5c: X belt of radius 0.25 at ROOT, feed a short plate towards +Z.
+    // v1 stored only dimensions. Neither migration nor a second save may infer an offcut.
+    private static void legacyStock() throws IOException {
+        Workshop w=Workshop.load(Path.of("src/test/resources/alpha16-belt.bin"));
+        Workpiece expected=Workpiece.steel(.1,.020,.080,1050);
+        check(w.read(ENTRY).orElseThrow().piece().orElseThrow().equals(expected),"legacy dimensions or origin");
+        check(Workshop.restore(w.snapshot()).extract(ENTRY).orElseThrow().equals(expected),"migrated stock");
+    }
+
     static void run() throws IOException {
+        legacyStock();
         resume();
         blocked();
         handoff();

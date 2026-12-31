@@ -11,7 +11,7 @@ import static industry.core.ProductCatalog.*;
 /** M1 文件格式。只持久化可复原数据，不反序列化 Java 对象或缓存。 */
 final class WorkshopIO {
     private static final int MAGIC = 0x50524350;
-    private static final int VERSION = 1;
+    private static final int VERSION = 2;
     private WorkshopIO() {}
 
     static byte[] encode(Workshop world) throws IOException {
@@ -32,7 +32,7 @@ final class WorkshopIO {
         CRC32 checksum = new CRC32();
         checksum.update(data,0,data.length-4);
         try (Reader in = new Reader(data)) {
-            if (in.readInt()!=MAGIC || in.readInt()!=VERSION) throw new IOException("Unknown workshop format");
+            if (in.readInt()!=MAGIC || !in.readVersion()) throw new IOException("Unknown workshop format");
             if (java.nio.ByteBuffer.wrap(data,data.length-4,4).getInt()!=(int)checksum.getValue())
                 throw new IOException("Workshop checksum mismatch");
             Workshop world = Workshop.readFrom(in);
@@ -49,7 +49,7 @@ final class WorkshopIO {
         void lane(Lane l) throws IOException { pos(l.pos()); writeUTF(l.axis().name()); }
         void piece(Workpiece p) throws IOException {
             writeUTF(p.material().name()); writeDouble(p.width()); writeDouble(p.thickness());
-            writeDouble(p.length()); writeDouble(p.temperatureC());
+            writeDouble(p.length()); writeDouble(p.temperatureC()); writeBoolean(p.remnant());
         }
         void part(Part p) throws IOException {
             writeUTF(p.kind().name()); writeUTF(p.axis().name()); writeDouble(p.inertia());
@@ -95,7 +95,12 @@ final class WorkshopIO {
     }
 
     static final class Reader extends DataInputStream {
+        private int version;
         Reader(byte[] data) { super(new ByteArrayInputStream(data)); }
+        boolean readVersion() throws IOException {
+            version=readInt();
+            return version==1 || version==VERSION;
+        }
         int count() throws IOException {
             int n = readInt();
             if (n<0 || n>available()) throw new IOException("Invalid collection length");
@@ -105,7 +110,7 @@ final class WorkshopIO {
         Lane lane() throws IOException { return new Lane(pos(),Axis.valueOf(readUTF())); }
         Workpiece.Material material() throws IOException { return Workpiece.Material.valueOf(readUTF()); }
         Workpiece piece() throws IOException {
-            return new Workpiece(material(),readDouble(),readDouble(),readDouble(),readDouble());
+            return new Workpiece(material(),readDouble(),readDouble(),readDouble(),readDouble(),version>=2 && readBoolean());
         }
         Part part() throws IOException {
             Kind kind=Kind.valueOf(readUTF());

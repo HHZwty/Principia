@@ -165,6 +165,9 @@ final class Station implements IndustrialModule {
                         || (transfer!=null && !transfer.allow(lane,scrap,null,direction,tail))) return;
             }
         }
+        // A final full pitch is a requested part. An undersized rotary tail keeps its origin.
+        if (head==piece && piece.remnant() && cutAt>0 && Math.abs(piece.length()-cutAt)<=PlateShear.EPS)
+            head=new Workpiece(piece.material(),piece.width(),piece.thickness(),piece.length(),piece.temperatureC());
         if (to!=null && to.rotary!=null && !to.rotary.running(direction)) return;
         if (to!=null && !to.accepts(head)) return;
         if (transfer!=null && !transfer.allow(lane,route.next(),to==null ? null : to.lane,direction,head)) return;

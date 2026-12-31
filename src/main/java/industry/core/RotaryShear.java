@@ -80,6 +80,6 @@ final class RotaryShear {
     // Round only the head to one representable volume unit. Tail is the exact difference.
     static double cutAt(Workpiece piece,double distance) {
         double scale=1000*Math.max(1,Math.round(piece.thickness()*10000));
-        return Math.min(piece.length(),Math.round(distance*scale)/scale);
+        return Math.round(distance*scale)/scale;
     }
 }

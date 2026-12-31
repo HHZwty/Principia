@@ -7,7 +7,11 @@ import java.util.Objects;
  * 矿石按单层颗粒平铺，厚度代表粒径，长度代表整批物料占用的等效带长。
  */
 public record Workpiece(Material material, double width, double thickness,
-                        double length, double temperatureC) {
+                        double length, double temperatureC, boolean remnant) {
+    public Workpiece(Material material,double width,double thickness,double length,double temperatureC) {
+        this(material,width,thickness,length,temperatureC,false);
+    }
+
     public enum Material {
         IRON(7870, false),
         STEEL(7850, false),
@@ -65,7 +69,7 @@ public record Workpiece(Material material, double width, double thickness,
         if (material.brittle || !(atM > 0 && rest > 0 && rest < length)) return java.util.Optional.empty();
         return java.util.Optional.of(new Cut(
                 new Workpiece(material, width, thickness, atM, temperatureC),
-                new Workpiece(material, width, thickness, rest, temperatureC)));
+                new Workpiece(material, width, thickness, rest, temperatureC,true)));
     }
 
     public double particleSize() {
@@ -82,6 +86,6 @@ public record Workpiece(Material material, double width, double thickness,
     /** 忽略宽展、热膨胀和损耗，厚度与长度成反比。 */
     Workpiece reducedTo(double newThickness) {
         return new Workpiece(material, width, newThickness,
-                length * (thickness / newThickness), temperatureC);
+                length * (thickness / newThickness), temperatureC,remnant);
     }
 }
