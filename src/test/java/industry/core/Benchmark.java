@@ -48,11 +48,27 @@ public final class Benchmark {
         for (int i=0; i<frames; i++) w.place(new Pos(i%250, 8, i/250), Part.frame());
         if (w.nips().size() != mills) throw new AssertionError("layout");
 
+        long[] isolated = new long[REBUILDS];
+        Pos remote = new Pos(-50,0,0);
+        long isolatedBytes = 0;
+        var original = w.nips();
+        for (int i=-6; i<REBUILDS; i++) {
+            long b = bytes();
+            long t = System.nanoTime();
+            if ((i&1)==0) w.place(remote, Part.frame()); else w.remove(remote);
+            if (w.nips()!=original) throw new AssertionError("isolated frame recompiled");
+            if (i>=0) {
+                isolated[i] = System.nanoTime()-t;
+                isolatedBytes += bytes()-b;
+            }
+        }
+        row(csv,scene,"frame_edit",isolated,isolatedBytes);
+        // 真实重建：在首台轧机右端轴承旁增删传动轴，结束时恢复原布局。
         long[] rebuild = new long[REBUILDS];
-        Pos edit = new Pos(-50,0,0);
+        Pos edit = new Pos(2,0,0);
         long rebuildBytes = 0;
-        for (int i=-5; i<REBUILDS; i++) {
-            if ((i&1)==0) w.remove(edit); else w.place(edit,Part.frame());
+        for (int i=-6; i<REBUILDS; i++) {
+            if ((i&1)==0) w.place(edit,Part.shaft(Axis.X)); else w.remove(edit);
             long b = bytes();
             long t = System.nanoTime();
             int count = w.nips().size();

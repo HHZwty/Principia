@@ -29,7 +29,7 @@ import java.util.TreeMap;
  * w.place(new Pos(-3, 0, 0), Part.motor(Axis.X, 3, 40000));
  * Lane entry = Lane.of(w.nips().get(0));
  * boolean accepted = w.feed(entry, 1, Workpiece.steel(0.1, 0.025, 1, 1050));
- * // 游戏每刻调用一次 w.tick()，再消费 w.drainOutputs()。
+ * // 游戏每刻调用一次 w.tick()，通过 pendingOutputs() 查看、collect() 领取。
  * </pre>
  */
 public final class Workshop {
@@ -95,10 +95,23 @@ public final class Workshop {
         this.catalog = Objects.requireNonNull(catalog);
     }
 
+    // 现有机架只参与相邻轴承支撑及通道阻挡。保守排除邻接任何活动部件的情形。
+    private boolean isolatedFrame(Pos p, Part part) {
+        if (dirty || part.kind() != Kind.FRAME) return false;
+        for (Axis axis : Axis.values()) {
+            for (int side = -1; side <= 1; side += 2) {
+                Part next = parts.get(p.offset(axis, side));
+                if (next != null && next.kind() != Kind.FRAME) return false;
+            }
+        }
+        return true;
+    }
+
     public void place(Pos pos, Part part) {
         Objects.requireNonNull(part);
         Part old = parts.put(pos, part);
         if (part.equals(old)) return;
+        if (old == null && isolatedFrame(pos, part)) return;
         // 调节电机设定值沿用原转速。新部件从静止接入。
         if (old != null && !(old.kind() == Kind.MOTOR && part.kind() == Kind.MOTOR
                 && old.axis() == part.axis() && old.inertia() == part.inertia())) {
@@ -108,7 +121,8 @@ public final class Workshop {
     }
 
     public void remove(Pos pos) {
-        if (parts.remove(pos) != null) {
+        Part old = parts.remove(pos);
+        if (old != null && !isolatedFrame(pos, old)) {
             replaced.add(pos);
             dirty = true;
         }
