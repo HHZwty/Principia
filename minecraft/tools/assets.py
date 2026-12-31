@@ -98,6 +98,18 @@ for x in (0,14):
 for z in range(0,16,4): box([1.05,14.8,z+.2],[14.95,15.3,z+3.8],'slate')
 for x in (1,14): box([x,15.3,0],[x+1,15.55,16],'stripe')
 finish('belt')
+# An independently driven pair of feed rolls under a guarded guillotine.
+box([.5,.4,0],[15.5,3,16],'slate')
+for x in (0,13):
+    box([x,3,5],[x+3,15,11],'teal')
+    box([x+.25,4,0],[x+2.75,6,16],'iron')
+    for z in (1,12): box([x+.15,3,z],[x+2.85,7,z+3],'brass')
+box([.2,13,.5+4],[15.8,15.8,11.5],'slate')
+box([3.1,9,7.25],[12.9,13,8.75],'steel')
+for z in (5,10): box([2.9,10.5,z],[13.1,13,z+1],'stripe')
+box([3,6.3,0],[13,7,16],'iron')
+box([3.1,7,7],[12.9,7.5,9],'dark')
+finish('mechanical_shear')
 for i, lamp in enumerate(('signal','dim','boost')):
     box([1,1,1],[15,15,15],'teal')
     for y in (1,12): box([0,y,0],[16,y+3,16],'slate')
@@ -120,6 +132,7 @@ names={'mill_plan':('试验轧机搭建图','Rolling Mill Plan'),'wrench':('观�
  'long_steel_plate':('长钢板','Long Steel Plate'), 'workpiece':('中间产物','Industrial Workpiece'),
  'hot_billet':('热钢坯 · 25 mm','Hot Steel Billet · 25 mm'),'steel_plate_20mm':('长厚钢板 · 20 mm','Long Steel Plate · 20 mm'),
  'steel_plate_10mm':('长钢板 · 10 mm','Long Steel Plate · 10 mm'),'motor':('创造动力源','Creative Motor'),
+ 'mechanical_shear':('机械剪板机','Mechanical Plate Shear'),
  'belt':('机械输送带','Mechanical Conveyor'),
  'frame':('支撑机架','Support Frame'),'bearing':('轴承','Bearing'),'shaft':('传动轴','Shaft'),
  'flywheel':('飞轮','Flywheel'),'roll':('光面轧辊','Smooth Roll')}
@@ -128,7 +141,7 @@ for name in names:
     if name in models:
         variants={}
         for axis,transform in [('x',{'x':90,'y':90}),('y',{}),('z',{'x':90})]:
-            if name=='belt': transform={'y':90} if axis=='z' else {}
+            if name in ('belt','mechanical_shear'): transform={'y':90} if axis=='z' else {}
             for i,suffix in enumerate(('','_low','_boost') if name=='motor' else ('',)):
                 key='axis='+axis+(f',power_setting={i}' if name=='motor' else '')
                 variants[key]={'model':'principia:block/'+name+suffix,**transform}

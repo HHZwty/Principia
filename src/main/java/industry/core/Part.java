@@ -42,10 +42,10 @@ public record Part(Kind kind, Axis axis, double inertia, double drag, int teeth,
         if (kind == Kind.GEAR ? teeth < 1 || teeth >= 80 : teeth != 0) {
             throw new IllegalArgumentException("相邻齿轮齿数之和须为 80，单轮范围为 1~79");
         }
-        if (kind == Kind.BELT && axis == Axis.Y) {
-            throw new IllegalArgumentException("水平输送带要求水平辊轴");
+        if ((kind == Kind.BELT || kind == Kind.SHEAR) && axis == Axis.Y) {
+            throw new IllegalArgumentException("输送带和剪板机要求水平辊轴");
         }
-        boolean surface = kind == Kind.SMOOTH_ROLL || kind == Kind.TOOTHED_ROLL || kind == Kind.BELT;
+        boolean surface = kind == Kind.SMOOTH_ROLL || kind == Kind.TOOTHED_ROLL || kind == Kind.BELT || kind == Kind.SHEAR;
         if (surface ? !(radius > 0 && radius <= 0.5) : radius != 0) {
             throw new IllegalArgumentException("辊或带轮半径须在 (0, 0.5] m 内，其余部件填 0");
         }
@@ -59,6 +59,7 @@ public record Part(Kind kind, Axis axis, double inertia, double drag, int teeth,
             case GEAR -> 30.0 / (teeth/80.0);
             case FLYWHEEL -> 10.0 / .45; // cast rim
             case BELT -> 6.0 / radius;   // flexible belt
+            case SHEAR -> 2.0 / radius;  // feed rolls
             case SMOOTH_ROLL, TOOTHED_ROLL -> 30.0 / radius;
             case MOTOR, SHAFT, BEARING -> 30.0 / .125;
         };
@@ -98,6 +99,11 @@ public record Part(Kind kind, Axis axis, double inertia, double drag, int teeth,
         double inertia = 0.5 * 7850 * Math.PI * Math.pow(radius, 4);
         return new Part(toothed ? Kind.TOOTHED_ROLL : Kind.SMOOTH_ROLL,
                 axis, inertia, 0.5, 0, radius, 0, 0);
+    }
+
+    /** 独立驱动的剪板机。送料辊只通过轴端取力，不把相邻输送带当作传动轴。 */
+    public static Part shear(Axis axis) {
+        return new Part(Kind.SHEAR, axis, 12, 0.2, 0, .25, 0, 0);
     }
 
     public static Part belt(Axis axis, double radius) {

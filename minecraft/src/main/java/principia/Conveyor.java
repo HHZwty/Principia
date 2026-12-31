@@ -9,7 +9,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.AABB;
 import static principia.FactoryData.*;
 
-/** One whole workpiece per cell. Adjacent surface ports share the same linear velocity. */
+/** Shared single-piece input and display for conveyors and independently driven shears. */
 final class Conveyor {
     private Conveyor() {}
     static Lane lane(Workshop w,Pos p) {
@@ -23,7 +23,8 @@ final class Conveyor {
     static boolean accept(Workshop w,Lane lane,ItemStack stack,boolean simulate) {
         Steel steel=Steel.read(stack);
         int dir=sign(w,lane);
-        return steel!=null && dir!=0 && w.powered(lane.pos()) && w.batchDirection(lane)==0
+        int stop=w.cutLengthMm(lane);
+        return steel!=null && (stop==0 || PlateShear.accepts(steel.piece(),stop)) && dir!=0 && w.powered(lane.pos()) && w.batchDirection(lane)==0
                 && (simulate || w.feed(lane,dir,steel.piece()));
     }
     static void use(ServerLevel level,Workshop w,Pos p,Player player,ItemStack held) {
@@ -34,7 +35,12 @@ final class Conveyor {
         }
         var inv=player.getInventory();
         for(int slot=0;slot<inv.getContainerSize();slot++) if (inv.getItem(slot)==held) {
-            if (!accept(w,lane,held,false)) { MillTool.say(player,"请检查带轮动力和带上工件。空手右键取料。"); return; }
+            if (!accept(w,lane,held,false)) {
+                int stop=w.cutLengthMm(lane);
+                if (stop>0) MillTool.say(player,"剪板机需接动力、空仓、板厚 ≤ 20 mm 且长度 ≥ %d mm。空手右键取料。",stop);
+                else MillTool.say(player,"请检查带轮动力和带上工件。空手右键取料。");
+                return;
+            }
             inv.setItem(slot,held.copyWithCount(held.getCount()-1));
             inv.setChanged(); of(level).setDirty();
             return;

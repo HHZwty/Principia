@@ -236,7 +236,7 @@ public final class Workshop {
 
     private static boolean affectsGeometry(Part part) {
         return part != null && (part.isRoll() || part.kind() == Kind.FRAME
-                || part.kind() == Kind.BEARING || part.kind() == Kind.BELT);
+                || part.kind() == Kind.BEARING || part.kind() == Kind.BELT || part.kind() == Kind.SHEAR);
     }
 
     /** 已提交部件的只读实时视图。遍历期间不可提交结构编辑。 */
@@ -280,7 +280,7 @@ public final class Workshop {
             fresh.put(station.lane, station);
         }
         parts.forEach((pos, part) -> {
-            if (part.kind() == Kind.BELT) {
+            if (part.kind() == Kind.BELT || part.kind() == Kind.SHEAR) {
                 Station station = new Station(pos, part);
                 fresh.put(station.lane, station);
             }
@@ -331,6 +331,14 @@ public final class Workshop {
         commit();
         Station station = stations.get(lane);
         return station != null && station.setGapM(gap);
+    }
+
+    /** Zero for non-shearing stations. Stops can only be changed while empty. */
+    public int cutLengthMm(Lane lane) { return stations.get(lane).cutLengthMm(); }
+    public boolean setCutLengthMm(Lane lane,int mm) {
+        commit();
+        Station station=stations.get(lane);
+        return station!=null && station.setCutLengthMm(mm);
     }
 
     public List<Lane> lanes() {
@@ -534,6 +542,10 @@ public final class Workshop {
 
     public boolean powered(Pos pos) { return drive.powered(pos); }
 
+    private void eject(Lane outlet,Workpiece result) {
+        outputs.add(new Output(outlet,Reason.EXIT,result,catalog.classify(result)));
+    }
+
     /** 无渲染基准使用，常规 tick 不读取时钟。 */
     static final class Timings {
         long loadNs, driveNs, transportNs;
@@ -554,11 +566,7 @@ public final class Workshop {
         // 所有工位完成本刻运动后再交接，防止一刻内跨过多道工序。
         claimed.clear();
         for (Station station : stations.values()) {
-            Lane next = station.dispatch(parts,claimed,transfer);
-            if (next != null) {
-                Workpiece result = station.extract();
-                outputs.add(new Output(next, Reason.EXIT, result, catalog.classify(result)));
-            }
+            station.dispatch(parts,claimed,transfer,this::eject);
             // 下游已满、宽度不足或出口被实体占用时，成品留在原工位等待。
         }
         if (timing != null) {

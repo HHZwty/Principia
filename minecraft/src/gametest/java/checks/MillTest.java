@@ -25,6 +25,15 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @GameTestHolder("principia_test")
 @PrefixGameTestTemplate(false)
 public final class MillTest {
+    public MillTest() {
+        // Installed server libraries skip NeoForge dev-only annotation discovery.
+        if (net.neoforged.fml.loading.FMLLoader.isProduction() && Boolean.getBoolean("neoforge.gameTestServer")) {
+            net.minecraft.gametest.framework.GameTestRegistry.register(MillTest.class);
+            net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(
+                    (net.neoforged.neoforge.event.tick.ServerTickEvent.Post event) ->
+                            net.minecraft.gametest.framework.GameTestTicker.SINGLETON.tick());
+        }
+    }
     static Item item(String name) {
         return BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("principia",name));
     }
@@ -100,6 +109,39 @@ public final class MillTest {
         } catch(ReflectiveOperationException ex) { throw new IllegalStateException(ex); }
         finally { buf.release(); }
     }
+    @GameTest(template="empty",templateNamespace="principia_test",timeoutTicks=230)
+    public static void shear(GameTestHelper h) {
+        var level=h.getLevel();
+        var p=h.makeMockServerPlayerInLevel();
+        p.setGameMode(GameType.CREATIVE);
+        var site=h.absolutePos(new BlockPos(7,3,7));
+        var chunk=new ChunkPos(site);
+        var at=new BlockPos(Math.max(site.getX(),chunk.getMinBlockX()+1),site.getY(),Math.min(site.getZ(),chunk.getMaxBlockZ()-2));
+        p.setPos(at.getX()+.5,at.getY(),at.getZ()-3.5);
+        for(int x=-1;x<=1;x++) for(int z=-1;z<=2;z++)
+            level.setBlockAndUpdate(at.offset(x,-2,z),Blocks.STONE.defaultBlockState());
+        level.setBlockAndUpdate(at.below(),Blocks.STONE.defaultBlockState());
+        level.setBlockAndUpdate(at,net.minecraft.world.level.block.Block.byItem(item("mechanical_shear")).defaultBlockState());
+        level.setBlockAndUpdate(at.west(),net.minecraft.world.level.block.Block.byItem(item("motor")).defaultBlockState());
+        h.runAtTickTime(10,()->{
+            var input=level.getCapability(net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK,at,Direction.UP);
+            h.assertTrue(input!=null,"Missing shear intake");
+            h.assertTrue(!input.insertItem(0,new ItemStack(item("hot_billet")),true).isEmpty(),"Accepted 25 mm stock");
+            var plate=new ItemStack(item("steel_plate_20mm"));
+            h.assertTrue(input.insertItem(0,plate.copy(),true).isEmpty() && input.insertItem(0,plate,false).isEmpty(),"Plate intake");
+            use(p,at,"wrench",true);
+        });
+        h.runAtTickTime(125,()->{
+            h.assertTrue(drops(level,at,"cut_steel_plate_20mm")==1 && drops(level,at,"workpiece")==0,"Blocked scrap outlet");
+            level.removeBlock(at.below(),false);
+        });
+        h.runAtTickTime(165,()->{
+            h.assertTrue(drops(level,at,"cut_steel_plate_20mm")==2 && drops(level,at,"workpiece")==1,"Shear delivery");
+            System.out.println("PRINCIPIA SHEAR: 2 standard plates and 1 offcut passed");
+            h.succeed();
+        });
+    }
+
     @GameTest(template="empty",templateNamespace="principia_test",timeoutTicks=1950)
     public static void mill(GameTestHelper h) {
         ServerLevel level = h.getLevel();
@@ -538,10 +580,15 @@ public final class MillTest {
         });
         h.runAtTickTime(1094,()->{
             h.assertTrue(level.getBlockEntity(roll.north(2)).getUpdateTag(level.registryAccess()).getInt("indicator")!=0,"Loose input not loaded");
-            level.removeBlock(roll.north(2),false);
+            h.assertTrue(drops(level,roll.north(2),"hot_billet")==0,"Loose billet still present after intake");
+            h.assertTrue(level.removeBlock(roll.north(2),false),"Failed to remove input belt");
         });
         h.runAtTickTime(1100,()->{
-            h.assertTrue(drops(level,roll.north(2),"hot_billet")==1,"Belt dismantle refund");
+            int refunded=drops(level,roll.north(2),"hot_billet");
+            if (refunded!=1) h.fail("Belt dismantle at "+roll.north(2)+" refunded "+refunded+
+                    ", nearby items: "+level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                    new net.minecraft.world.phys.AABB(roll).inflate(6)).stream()
+                    .map(e->e.getItem()+" at "+e.position()).toList());
             System.out.println("PRINCIPIA BELT: intake, backpressure, rolling, rejection, manual recovery and refund passed");
         });
         // A separate cross above the mill: each of the four corners belongs to a

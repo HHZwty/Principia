@@ -27,7 +27,7 @@ public final class RotorRenderer implements BlockEntityRenderer<Rotor> {
     @Override public void render(Rotor rotor, float partial, PoseStack pose, MultiBufferSource buffers, int light, int overlay) {
         var state = rotor.getBlockState();
         if (!(state.getBlock() instanceof MachineBlock b) || !b.type.moving()) return;
-        if (b.type==ComponentType.BELT) {
+        if (b.type.horizontalFeed()) {
             belt(rotor,partial,pose,buffers,light,overlay,b);
             return;
         }
@@ -70,7 +70,7 @@ public final class RotorRenderer implements BlockEntityRenderer<Rotor> {
         var shaft=models.computeIfAbsent(ComponentType.SHAFT.block.get(),ItemStack::new);
         for (int end=-1;end<=1;end+=2) {
             pose.pushPose();
-            pose.translate(0,.035,end*.31);
+            pose.translate(0,b.type==ComponentType.BELT?.035:-.19,end*.31);
             pose.mulPose(Axis.ZP.rotationDegrees(-90));
             pose.mulPose(Axis.YP.rotation((float)rotor.phase(partial)));
             pose.scale(1.1f,1.025f,1.1f);

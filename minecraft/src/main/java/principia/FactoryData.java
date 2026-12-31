@@ -114,7 +114,7 @@ final class FactoryData extends SavedData {
                 if (w.ticks()%4==0) MillIntake.scan(level,w,nip,c);
             }
             if (w.ticks()%4==0) w.partsView().forEach((p,part)->{
-                if (part.kind()==industry.core.Kind.BELT) Conveyor.scan(level,w,p);
+                if (part.kind()==industry.core.Kind.BELT || part.kind()==industry.core.Kind.SHEAR) Conveyor.scan(level,w,p);
             });
             w.tickInterlocked(stopped,reversed,(from,out,to,sign,piece) -> data.transfer(level,w,from,out,to,sign,piece));
             MillOutput.eject(level,w);
@@ -125,7 +125,7 @@ final class FactoryData extends SavedData {
                 BlockPos at = block(p);
                 if (chunk.getBlockState(at).getBlock() instanceof MachineBlock b && b.type.moving()
                         && chunk.getBlockEntity(at) instanceof Rotor rotor) rotor.publish(w.angle(p),w.speed(p),
-                                b.type==ComponentType.BELT ? Conveyor.icon(w,p) : indicators.getOrDefault(p,0));
+                                b.type.horizontalFeed() ? Conveyor.icon(w,p) : indicators.getOrDefault(p,0));
             }
         }
     }

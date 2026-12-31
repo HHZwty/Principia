@@ -75,7 +75,7 @@ final class WorkshopIO {
             }
         }
         void station(Station.Snapshot s) throws IOException {
-            writeDouble(s.gap()); writeUTF(s.state().name());
+            writeDouble(s.settingM()); writeUTF(s.state().name());
             if (s.piece()!=null) {
                 piece(s.piece()); writeInt(s.direction()); writeDouble(s.distance());
             }

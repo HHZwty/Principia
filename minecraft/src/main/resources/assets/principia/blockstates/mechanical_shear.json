@@ -1,0 +1,14 @@
+{
+  "variants": {
+    "axis=x": {
+      "model": "principia:block/mechanical_shear"
+    },
+    "axis=y": {
+      "model": "principia:block/mechanical_shear"
+    },
+    "axis=z": {
+      "model": "principia:block/mechanical_shear",
+      "y": 90
+    }
+  }
+}

@@ -120,6 +120,71 @@ public final class Regression {
                 .allMatch(l -> w.read(l).orElseThrow().piece().isEmpty()), "phantom batch");
     }
     public static void main(String[] args) throws java.io.IOException {
+        run("mechanical-shear limits and load", () -> {
+            Workshop w=new Workshop();
+            w.place(ROOT,Part.shear(X));
+            w.place(ROOT.offset(X,-1),Part.motor(X,3,10000));
+            w.commit();
+            check(w.cutLengthMm(ENTRY)==500 && !w.setCutLengthMm(ENTRY,300),"wrong stops");
+            for (var bad:List.of(STOCK,Workpiece.ore(.1,.01,1),Workpiece.steel(.101,.01,1,1050),
+                    Workpiece.steel(.1,.01,.499,1050)))
+                check(!w.feed(ENTRY,1,bad),"accepted "+bad);
+            var sheet=STOCK.reducedTo(.020);
+            feed(w,ENTRY,1,sheet);
+            check(!w.setCutLengthMm(ENTRY,250),"moved a loaded stop");
+            advance(w,80);
+            check(w.read(ENTRY).orElseThrow().state()==STALLED,"cut without sufficient torque");
+            check(w.extract(ENTRY).orElseThrow().equals(sheet),"lost stalled sheet");
+            check(w.setCutLengthMm(ENTRY,1000),"1000 mm stop");
+            var exact=Workpiece.steel(.1,.02,1,1050);
+            feed(w,ENTRY,1,exact);
+            advance(w,100);
+            check(only(w).piece().equals(exact),"exact length incurred cutting load");
+        });
+        run("mechanical-shear blocked offcut and reload", () -> {
+            Workshop w=new Workshop();
+            w.place(ROOT,Part.shear(X));
+            w.place(ROOT.offset(X,-1),Part.motor(X,3,40000));
+            var below=ROOT.offset(Y,-1);
+            w.place(below,Part.frame());
+            var sheet=STOCK.reducedTo(.020);
+            feed(w,ENTRY,1,sheet);
+            advance(w,120);
+            var first=only(w).piece();
+            near(first.length(),.5);
+            check(w.read(ENTRY).orElseThrow().state()==OUTPUT_BLOCKED,"offcut escaped");
+            try { w=Workshop.restore(w.snapshot()); }
+            catch(java.io.IOException e) { throw new AssertionError(e); }
+            near(w.read(ENTRY).orElseThrow().piece().orElseThrow().length(),.75);
+            w.remove(below);
+            w.tickInterlocked(java.util.Set.of(),java.util.Set.of(),(src,out,to,dir,p)->out.axis()==Y);
+            check(w.pendingOutputs().isEmpty(),"leaked scrap through blocked front");
+            advance(w,100);
+            var out=w.drainOutputs();
+            check(out.size()==2,"duplicate or missing output");
+            near(out.get(0).piece().length(),.5);
+            near(out.get(1).piece().length(),.25);
+            check(out.get(1).location().pos().equals(below),"wrong scrap port");
+            near(first.mass()+out.get(0).piece().mass()+out.get(1).piece().mass(),sheet.mass());
+        });
+        run("mechanical-shear reverse feed and saved stop", () -> {
+            Workshop w=new Workshop();
+            w.place(ROOT,Part.shear(X));
+            w.place(ROOT.offset(X,-1),Part.motor(X,-3,40000));
+            check(w.setCutLengthMm(ENTRY,250),"250 mm stop");
+            feed(w,ENTRY,-1,Workpiece.steel(.1,.01,.75,1050));
+            advance(w,2);
+            try { w=Workshop.restore(w.snapshot()); }
+            catch(java.io.IOException e) { throw new AssertionError(e); }
+            check(w.cutLengthMm(ENTRY)==250,"lost stop");
+            advance(w,120);
+            var out=w.drainOutputs();
+            check(out.size()==3,"wrong count");
+            for (var cut:out) {
+                near(cut.piece().length(),.25);
+                check(cut.location().pos().equals(ROOT.offset(Z,-1)),"wrong direction");
+            }
+        });
         run("shear-and-reroll", () -> {
             Workpiece sheet = STOCK.reducedTo(.0165).reducedTo(.010);
             near(sheet.length(), 2.5);

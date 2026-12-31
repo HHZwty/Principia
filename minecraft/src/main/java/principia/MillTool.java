@@ -77,7 +77,7 @@ final class MillTool extends Item {
             w.commit();
             Nip nip = find(w,p,ctx.getClickLocation());
             if (mode == Mode.INSPECT) inspect(level,p,player,state,w,nip);
-            else if (state.is(BELT.block.get())) Conveyor.use(level,w,pos(p),player,ctx.getItemInHand());
+            else if (state.getBlock() instanceof MachineBlock b && b.type.horizontalFeed()) Conveyor.use(level,w,pos(p),player,ctx.getItemInHand());
             else if (nip == null) say(player,"请点两根平行光面辊中的任意一根。辊轴须同向，部件须在同一区块。");
             else if (player.isShiftKeyDown()) MillOutput.take(level,w,nip,player);
             else feed(level,player,w,nip,ctx.getItemInHand());
@@ -139,6 +139,13 @@ final class MillTool extends Item {
     }
     private static void inspect(ServerLevel level, BlockPos p, Player player, BlockState state, Workshop w, Nip n) {
         MachineBlock b = (MachineBlock)state.getBlock();
+        if (player.isShiftKeyDown() && b.type==MECHANICAL_SHEAR) {
+            Lane lane=Conveyor.lane(w,pos(p));
+            int next=switch (w.cutLengthMm(lane)) { case 500 -> 1000; case 1000 -> 250; default -> 500; };
+            if (!w.setCutLengthMm(lane,next)) say(player,"有料时不能改定尺，空手右键取回剩余钢板。");
+            else { of(level).setDirty(); say(player,"剪板定尺 → %d mm · 短余料从下方排出。",next); }
+            return;
+        }
         if (player.isShiftKeyDown() && b.type == MOTOR) {
             BlockState next = state.cycle(MachineBlock.POWER);
             if (level.setBlockAndUpdate(p,next)) {
@@ -163,6 +170,16 @@ final class MillTool extends Item {
             if (r.loadFraction()>=.8) say(player,"%s · 整链启动需求 %.0f%%，建议减速增扭或分道次。",r.loadFraction()>=1?"§c过载§f":"高负载",100*r.loadFraction());
         });
         if (b.type == MOTOR) say(player,"启动扭矩 %d N·m。潜行右键切换 40,000 → 10,000 → 60,000。",(int)b.part(state).maxTorque());
+        if (b.type==MECHANICAL_SHEAR) {
+            Lane lane=Conveyor.lane(w,pos(p));
+            int sign=Conveyor.sign(w,lane);
+            var reading=w.read(lane).orElseThrow();
+            say(player,"定尺 %d mm · 刀具上限 20 mm · 空仓潜行右键换档 · 空手取料",w.cutLengthMm(lane));
+            say(player,"%s · 下方留空排余料 · %s",sign==0?"无动力":"出口 "+block(w.port(lane,sign).pos()).toShortString(),
+                    reading.piece().map(Steel::from).map(Steel::dimensions).orElse("空仓"));
+            if (reading.state()==Workshop.State.OUTPUT_BLOCKED) say(player,"请检查前方出料口、下游动力以及下方余料口。");
+            return;
+        }
         if (b.type == BELT) {
             Lane belt=Conveyor.lane(w,pos(p));
             int sign=Conveyor.sign(w,belt);
@@ -194,7 +211,7 @@ final class MillTool extends Item {
         if (!player.isCreative()) return;
         Workshop w = of(level).at(p);
         w.commit();
-        if (level.getBlockState(p).is(BELT.block.get())) {
+        if (level.getBlockState(p).getBlock() instanceof MachineBlock b && b.type.horizontalFeed()) {
             Conveyor.use(level,w,pos(p),player,ItemStack.EMPTY);
             return;
         }

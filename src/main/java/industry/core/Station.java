@@ -4,7 +4,7 @@ import java.util.Map;
 
 import static industry.core.Workshop.State.*;
 
-/** 一个辊隙或一格输送带，容量一批。工件整批通过后再提交变形，避免半成品被重复结算。 */
+/** 一个辊隙、输送带或剪板机，容量一批。工件整批通过后再提交变形，避免半成品被重复结算。 */
 final class Station implements IndustrialModule {
     private final Port.Material opening;
     private Route negative, positive;
@@ -48,7 +48,8 @@ final class Station implements IndustrialModule {
     final Lane lane;
     final Nip nip;
     private double workingGapM;
-    private final Part belt;
+    private final Part transport;
+    private int cutMm;
     private Deformation.Plan plan;
     private Workpiece piece;
     private double distance;
@@ -60,26 +61,31 @@ final class Station implements IndustrialModule {
         this.opening = new Port.Material(nip.width(), Port.Direction.BOTH);
         this.lane = Lane.of(nip);
         this.nip = nip;
-        this.belt = null;
+        this.transport = null;
     }
 
     Station(Pos pos, Part belt) {
         this.opening = new Port.Material(1, Port.Direction.BOTH);
         this.lane = new Lane(pos, belt.axis() == Axis.X ? Axis.Z : Axis.X);
         this.nip = null;
-        this.belt = belt;
+        this.transport = belt;
+        if (belt.kind()==Kind.SHEAR) cutMm=500;
     }
 
     boolean occupied() { return piece != null; }
     double gapM() { return workingGapM; }
-    record Snapshot(double gap, Workshop.State state, Workpiece piece, int direction, double distance) {}
+    record Snapshot(double settingM, Workshop.State state, Workpiece piece, int direction, double distance) {}
 
     Snapshot snapshot() {
-        return new Snapshot(workingGapM,state,piece,occupied() ? direction : 0,distance);
+        return new Snapshot(cutMm>0 ? cutMm/1000.0 : workingGapM,state,piece,occupied() ? direction : 0,distance);
     }
 
     void restore(Snapshot s) {
-        if (s.gap != workingGapM && !setGapM(s.gap)) throw new IllegalArgumentException("Invalid gap");
+        // Reuse the existing station setting field (metres); old mill and belt saves are unchanged.
+        if (cutMm>0) {
+            int mm=(int)Math.round(s.settingM*1000);
+            if (s.settingM!=mm/1000.0 || !setCutLengthMm(mm)) throw new IllegalArgumentException("Invalid stop");
+        } else if (s.settingM != workingGapM && !setGapM(s.settingM)) throw new IllegalArgumentException("Invalid gap");
         if (s.state == EMPTY) {
             if (s.piece != null || s.direction != 0 || s.distance != 0)
                 throw new IllegalArgumentException("Invalid empty station");
@@ -92,6 +98,12 @@ final class Station implements IndustrialModule {
         if (ready()) plan = null; // 已经完成变形，阻塞期间禁止二次结算
         else if (distance >= travel()) throw new IllegalArgumentException("Bad progress");
     }
+    int cutLengthMm() { return cutMm; }
+    boolean setCutLengthMm(int mm) {
+        if (cutMm==0 || occupied() || !PlateShear.valid(mm)) return false;
+        cutMm=mm;
+        return true;
+    }
     boolean adjustable() { return nip != null; }
 
     /** 仅模拟压下行程，最大开口由辊径决定，不改变主轴中心的方块坐标。 */
@@ -102,25 +114,47 @@ final class Station implements IndustrialModule {
     }
     boolean ready() { return state == OUTPUT_BLOCKED; }
     boolean sameStructure(Station other) {
-        return java.util.Objects.equals(nip, other.nip) && java.util.Objects.equals(belt, other.belt);
+        return java.util.Objects.equals(nip, other.nip) && java.util.Objects.equals(transport, other.transport);
     }
 
-    Lane dispatch(Map<Pos,Part> parts, java.util.Set<Pos> claimed, Workshop.Transfer transfer) {
-        if (!ready()) return null;
+    void dispatch(Map<Pos,Part> parts, java.util.Set<Pos> claimed, Workshop.Transfer transfer,
+                  java.util.function.BiConsumer<Lane,Workpiece> eject) {
+        if (!ready()) return;
         Route route=route(direction);
         Station to=route.receiver();
         Pos dest=route.next().pos();
         if (piece.width()>route.widthM() || claimed.contains(dest)
-                || (to==null ? parts.containsKey(dest) : to.occupied())) return null;
-        if (transfer!=null && !transfer.allow(lane,route.next(),to==null ? null : to.lane,direction,piece)) return null;
+                || (to==null ? parts.containsKey(dest) : to.occupied())) return;
+
+        // Nothing has been cut yet. Reserve both destinations before changing ownership.
+        Workpiece head=piece, tail=null;
+        Lane scrap=null;
+        if (needsCut()) {
+            var cut=piece.shear(cutMm/1000.0).orElseThrow();
+            head=cut.head();
+            tail=cut.tail();
+            if (tail.length()+PlateShear.EPS<cutMm/1000.0) {
+                scrap=new Lane(lane.pos().offset(Axis.Y,-1),Axis.Y);
+                if (parts.containsKey(scrap.pos()) || claimed.contains(scrap.pos())
+                        || (transfer!=null && !transfer.allow(lane,scrap,null,direction,tail))) return;
+            }
+        }
+        if (to!=null && !to.accepts(head)) return;
+        if (transfer!=null && !transfer.allow(lane,route.next(),to==null ? null : to.lane,direction,head)) return;
+        if (to!=null && !to.insert(head,direction)) return;
         claimed.add(dest);
-        if (to==null) return route.next();
-        if (to.insert(piece,direction)) extract();
-        return null;
+        if (to==null) eject.accept(route.next(),head);
+        if (scrap!=null) {
+            claimed.add(scrap.pos());
+            eject.accept(scrap,tail);
+        }
+        extract();
+        if (tail!=null && scrap==null && !insert(tail,direction)) throw new IllegalStateException("Invalid shear tail");
     }
 
     private double travel() {
         // 轧制按入口端送入的原料长度结算。输送带只移动一格。
+        if (cutMm>0) return cutMm/1000.0;
         return nip == null ? 1 : piece.length();
     }
 
@@ -129,9 +163,13 @@ final class Station implements IndustrialModule {
                 plan == null ? 0 : plan.force(), java.util.Optional.ofNullable(piece));
     }
 
+    private boolean accepts(Workpiece input) {
+        return !occupied() && input.width()<=opening.widthM() && (cutMm==0 || PlateShear.accepts(input,cutMm));
+    }
+
     /** false 表示未接收，物料所有权留在上游。 */
     boolean insert(Workpiece input, int sign) {
-        if (occupied() || input.width() > opening.widthM()) return false;
+        if (!accepts(input)) return false;
         if (sign != -1 && sign != 1) throw new IllegalArgumentException("方向取 ±1");
         if (nip != null && workingGapM > 0) {
             plan = Deformation.plan(input, workingGapM, nip.a().radius(), nip.b().radius(),
@@ -152,7 +190,14 @@ final class Station implements IndustrialModule {
         return taken;
     }
 
+    private boolean needsCut() {
+        return cutMm>0 && occupied() && piece.length()>cutMm/1000.0+PlateShear.EPS;
+    }
+    private void shearLoad(Map<Pos,Double> torques) {
+        if (!ready() && needsCut()) torques.merge(lane.pos(),PlateShear.torque(piece),Double::sum);
+    }
     void describeLoad(Map<Pos, Double> torques) {
+        shearLoad(torques);
         if (plan != null && plan.bites() && nip.a().supported() && nip.b().supported()) {
             torques.merge(nip.a().start(), plan.torqueA(), Double::sum);
             torques.merge(nip.b().start(), plan.torqueB(), Double::sum);
@@ -189,13 +234,14 @@ final class Station implements IndustrialModule {
                 yield "等待出口或下游接收，请检查通路、动力、方向、自动送料和辊隙";
             }
         };
-        int positive = nip == null ? (belt.axis()==Axis.X ? 1 : -1) : nip.feedSign();
+        int positive = nip == null ? (transport.axis()==Axis.X ? 1 : -1) : nip.feedSign();
         return new Diagnosis(read(),workingGapM,occupied() ? direction*positive : 0,
                 shafts,missing,ready() ? java.util.Optional.of(portLane(direction)) : java.util.Optional.empty(),action);
     }
 
     /** 先汇总全厂负载，再统一求解驱动。即使静止也施加负载，避免欠扭矩反复启停。 */
     void load(Map<Pos, Double> torques) {
+        shearLoad(torques);
         if (!occupied() || ready() || nip == null) return;
         if (plan == null) {
             state = CLOSED_GAP;
@@ -214,8 +260,8 @@ final class Station implements IndustrialModule {
             return;
         double velocity;
         if (nip == null) {
-            int sign = belt.axis() == Axis.X ? 1 : -1;
-            velocity = direction * sign * drive.speed(lane.pos()) * belt.radius();
+            int sign = transport.axis() == Axis.X ? 1 : -1;
+            velocity = direction * sign * drive.speed(lane.pos()) * transport.radius();
         } else {
             double va = direction * nip.feedSign() * drive.speed(nip.a().start()) * nip.a().radius();
             double vb = -direction * nip.feedSign() * drive.speed(nip.b().start()) * nip.b().radius();
