@@ -190,9 +190,18 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
         if (part==null || reading.isEmpty()) return null;
         var r=reading.get();
         var rows=new ArrayList<Row>();
+        OpticalWorld.Segment segment=world.segmentAt(p).orElse(null);
+        boolean onBoundary=false;
+        if (segment!=null) {
+            for (var link : segment.links()) if (link.from().equals(p)
+                    && world.isBreakpoint(link.from(),link.direction())) onBoundary=true;
+            for (var boundary : segment.boundaries()) if (!boundary.outgoing()
+                    && boundary.target().equals(p)) onBoundary=true;
+        }
         String kind=OpticalData.kindName(part.kind());
         String state=OpticalData.stateName(r.state());
-        rows.add(new Row(OPTICAL.color,kind+" · "+state,kind+" "+state,5));
+        rows.add(new Row(OPTICAL.color,kind+" · "+state+(onBoundary?" · 断点":""),
+                kind+" "+state+(onBoundary?" 断点":""),5));
         rows.add(new Row(OPTICAL.color,fmt("入 %.2f W · 出 %.2f W · 吸 %.2f W · 光斑 %.3f m",
                 r.incident().total(),r.outgoing().total(),r.absorbed().total(),r.spotRadiusM()),
                 fmt("入%.2f 出%.2f 吸%.2f",r.incident().total(),r.outgoing().total(),r.absorbed().total()),4));
@@ -221,6 +230,24 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
                     .map(sample -> fmt("信号 %.2f W @ 第 %d 刻",sample.measured().total(),sample.tick()))
                     .orElse("等待下一次采样"),"",2));
             default -> { }
+        }
+        if (segment!=null) {
+            String flow=fmt("界入 %.2f W · 界出 %.2f W",segment.balance().inflow().total(),
+                    segment.balance().outflow().total());
+            rows.add(new Row(OPTICAL.color,fmt("分段 %d 件 · %s",segment.members().size(),flow),
+                    onBoundary?flow:"",onBoundary?4:1));
+            for (var link : segment.links()) {
+                if (!link.from().equals(p) || !world.isBreakpoint(link.from(),link.direction())) continue;
+                String target=link.hit().map(hit -> block(hit).toShortString()).orElse("逸出");
+                rows.add(new Row(OPTICAL.color,fmt("断点出 %s → %s · %.2f W",
+                        facingShort(link.direction()),target,link.flux().total()),"",2));
+            }
+            for (var boundary : segment.boundaries()) {
+                if (boundary.outgoing() || !boundary.target().equals(p)) continue;
+                rows.add(new Row(OPTICAL.color,fmt("断点入 %s · %s → %s · %.2f W",
+                        facingShort(boundary.direction()),block(boundary.from()).toShortString(),
+                        block(boundary.target()).toShortString(),boundary.flux().total()),"",2));
+            }
         }
         return new Observation(level.dimension().location(),at,mask,List.copyOf(rows),null,null);
     }

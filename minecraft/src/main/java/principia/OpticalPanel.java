@@ -7,6 +7,7 @@ import industry.optics.Spectrum;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -28,7 +29,8 @@ record OpticalPanel(int containerId, BlockPos anchor, int state, int memberCount
                double capPower, double capDose) {}
 
     record LinkRow(BlockPos from, int direction, Optional<BlockPos> hit, int distance,
-                   double flux, int outcome, boolean breakpoint, int actionIndex) {}
+                   double flux, int outcome, boolean breakpoint, int actionIndex,
+                   boolean pending) {}
 
     private static final Type<OpticalPanel> TYPE = new Type<>(
             ResourceLocation.fromNamespaceAndPath(Principia.ID, "optical_panel"));
@@ -88,6 +90,7 @@ record OpticalPanel(int containerId, BlockPos anchor, int state, int memberCount
             buf.writeByte(link.outcome);
             buf.writeBoolean(link.breakpoint);
             buf.writeVarInt(link.actionIndex + 1);
+            buf.writeBoolean(link.pending);
         }
     }, buf -> {
         int container = buf.readVarInt();
@@ -148,8 +151,9 @@ record OpticalPanel(int containerId, BlockPos anchor, int state, int memberCount
             int outcome = buf.readUnsignedByte();
             boolean breakpoint = buf.readBoolean();
             int actionIndex = buf.readVarInt() - 1;
+            boolean pending = buf.readBoolean();
             links.add(new LinkRow(from, direction, Optional.ofNullable(hit), distance,
-                    flux, outcome, breakpoint, actionIndex));
+                    flux, outcome, breakpoint, actionIndex, pending));
         }
         return new OpticalPanel(container, anchor, state, members, sources, sinks, emitted,
                 inflow, absorbed, blocked, escaped, outflow, unstable, unstableFlag,
@@ -185,7 +189,8 @@ record OpticalPanel(int containerId, BlockPos anchor, int state, int memberCount
         event.registrar("2").playToClient(TYPE, CODEC, (panel, ctx) -> latest = panel);
     }
 
-    static OpticalPanel of(int containerId, OpticalWorld world, OpticalWorld.Segment segment) {
+    static OpticalPanel of(int containerId, OpticalWorld world, OpticalWorld.Segment segment,
+                           Set<Integer> pendingLinks) {
         List<Row> rows = new ArrayList<>();
         int sources = 0, sinks = 0;
         for (OpticalWorld.Member member : segment.members()) {
@@ -216,13 +221,15 @@ record OpticalPanel(int containerId, BlockPos anchor, int state, int memberCount
         for (OpticalWorld.Link link : segment.links()) {
             links.add(new LinkRow(OpticalData.block(link.from()), link.direction().ordinal(),
                     link.hit().map(OpticalData::block), link.distance(), link.flux().total(),
-                    link.outcome().ordinal(), world.isBreakpoint(link.from(), link.direction()), linkIndex++));
+                    link.outcome().ordinal(), world.isBreakpoint(link.from(), link.direction()),
+                    linkIndex, pendingLinks.contains(linkIndex)));
+            linkIndex++;
         }
         for (OpticalWorld.Boundary boundary : segment.boundaries()) {
             if (boundary.outgoing()) continue;
             links.add(new LinkRow(OpticalData.block(boundary.from()), boundary.direction().ordinal(),
                     Optional.of(OpticalData.block(boundary.target())), 0, boundary.flux().total(),
-                    OpticalWorld.Outcome.TRANSMITTED.ordinal(), true, -1));
+                    OpticalWorld.Outcome.TRANSMITTED.ordinal(), true, -1, false));
         }
         int state;
         if (segment.unstable()) state = OpticalWorld.State.UNSTABLE.ordinal();

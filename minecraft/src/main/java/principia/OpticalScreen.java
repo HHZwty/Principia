@@ -27,7 +27,7 @@ public final class OpticalScreen extends AbstractContainerScreen<OpticalMenu> {
     private OpticalPanel panel;
     private int tab, page;
     private Button[] tabButtons;
-    private Button prev, next;
+    private Button prev, next, apply, discard;
     private final Button[][] rowButtons = new Button[ROWS][2];
     private final Button[] linkButtons = new Button[ROWS];
 
@@ -66,14 +66,16 @@ public final class OpticalScreen extends AbstractContainerScreen<OpticalMenu> {
                 updateControls();
             });
         }
-        prev = button("上一页", 12, 207, 48, () -> {
+        prev = button("上一页", 12, 207, 44, () -> {
             if (page > 0) page--;
             updateControls();
         });
-        next = button("下一页", 64, 207, 48, () -> {
+        next = button("下一页", 60, 207, 44, () -> {
             if (page + 1 < maxPage()) page++;
             updateControls();
         });
+        apply = button("保存应用", 178, 207, 82, () -> send(OpticalMenu.BREAK_APPLY));
+        discard = button("放弃", 264, 207, 58, () -> send(OpticalMenu.BREAK_DISCARD));
         for (int i = 0; i < ROWS; i++) {
             int row = i;
             rowButtons[i][0] = addRenderableWidget(Button.builder(Component.literal("调档"),
@@ -86,7 +88,7 @@ public final class OpticalScreen extends AbstractContainerScreen<OpticalMenu> {
                 int linkRow = page * ROWS + row;
                 if (panel != null && linkRow < panel.links().size()) {
                     int action = panel.links().get(linkRow).actionIndex();
-                    if (action >= 0) send(OpticalMenu.BREAK + action);
+                    if (action >= 0) send(OpticalMenu.BREAK_STAGE + action);
                 }
             }).bounds(leftPos + 286, topPos + ROW_START + i * ROW_H + 2, 66, 18).build());
         }
@@ -130,6 +132,9 @@ public final class OpticalScreen extends AbstractContainerScreen<OpticalMenu> {
             for (Button b : linkButtons) b.visible = false;
             prev.active = false;
             next.active = false;
+            apply.active = false;
+            discard.active = false;
+            apply.setMessage(Component.literal("保存应用"));
             return;
         }
         page = Math.clamp(page, 0, maxPage() - 1);
@@ -150,10 +155,16 @@ public final class OpticalScreen extends AbstractContainerScreen<OpticalMenu> {
             linkButtons[i].visible = showLink;
             linkButtons[i].active = showLink;
             if (showLink) {
-                linkButtons[i].setMessage(Component.literal(
-                        panel.links().get(index).breakpoint() ? "取消断点" : "断点"));
+                OpticalPanel.LinkRow link = panel.links().get(index);
+                linkButtons[i].setMessage(Component.literal(link.pending() ? "撤销"
+                        : link.breakpoint() ? "取消断点" : "断点"));
             }
         }
+        int pending = 0;
+        for (OpticalPanel.LinkRow link : panel.links()) if (link.pending()) pending++;
+        apply.active = pending > 0;
+        discard.active = pending > 0;
+        apply.setMessage(Component.literal(pending > 0 ? "保存应用(" + pending + ")" : "保存应用"));
     }
 
     @Override
@@ -318,9 +329,12 @@ public final class OpticalScreen extends AbstractContainerScreen<OpticalMenu> {
                 OpticalPanel.LinkRow link = current.links().get(start + i);
                 int y = ROW_START + i * ROW_H;
                 String target = link.hit().map(OpticalScreen::loc).orElse("逸出");
-                text(g, loc(link.from()) + " " + direction(link.direction()) + " → " + target
-                                + (link.breakpoint() ? " [断点]" : ""),
-                        12, y, link.breakpoint() || outcome(link.outcome()).equals("逸出") ? BRASS : WHITE, 330);
+                String mark = link.pending()
+                        ? (link.breakpoint() ? " [待取消断点]" : " [待设断点]")
+                        : link.breakpoint() ? " [断点]" : "";
+                text(g, loc(link.from()) + " " + direction(link.direction()) + " → " + target + mark,
+                        12, y, link.pending() || link.breakpoint()
+                                || outcome(link.outcome()).equals("逸出") ? BRASS : WHITE, 330);
                 text(g, String.format(Locale.ROOT, "通量 %.2f W · 距离 %d 格 · %s",
                         link.flux(), link.distance(), outcome(link.outcome())), 12, y + 10, DIM, 330);
             }
@@ -337,7 +351,7 @@ public final class OpticalScreen extends AbstractContainerScreen<OpticalMenu> {
             if (current.rows().isEmpty()) text(g, "网络为空", 12, ROW_START, DIM, 300);
         }
         String pageText = (page + 1) + " / " + maxPage();
-        text(g, pageText, 124, 212, DIM, 60);
-        text(g, "空手右键打开 · 光路页断点按钮 · 元件页调档/转向", 12, 230, BRASS, 336);
+        text(g, pageText, 108, 212, DIM, 60);
+        text(g, "空手右键打开 · 光路页选断点后保存应用 · 元件页调档/转向", 12, 230, BRASS, 336);
     }
 }
