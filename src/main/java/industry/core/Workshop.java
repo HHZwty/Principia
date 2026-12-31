@@ -133,11 +133,10 @@ public final class Workshop {
         });
         // 保留未受影响的进度。拆掉或改造工作区，只返还一份当前实物。
         for (Station old : stations.values()) {
-            if (!old.occupied()) continue;
             Station now = fresh.get(old.lane);
             if (now != null && old.sameStructure(now)) {
                 fresh.put(old.lane, old);
-            } else {
+            } else if (old.occupied()) {
                 outputs.add(new Output(old.lane, Reason.DISMANTLED, old.extract(), Optional.empty()));
             }
         }
@@ -153,6 +152,20 @@ public final class Workshop {
     public List<Nip> nips() {
         rebuild();
         return nips;
+    }
+
+    /** Nip.gap() 描述几何开口，此处返回实际工作辊隙，单位 m。 */
+    public java.util.OptionalDouble gapM(Lane lane) {
+        rebuild();
+        Station station = stations.get(lane);
+        return station != null && station.adjustable()
+                ? java.util.OptionalDouble.of(station.gapM()) : java.util.OptionalDouble.empty();
+    }
+
+    public boolean setGapM(Lane lane, double gap) {
+        rebuild();
+        Station station = stations.get(lane);
+        return station != null && station.setGapM(gap);
     }
 
     public List<Lane> lanes() {

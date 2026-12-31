@@ -35,11 +35,13 @@ final class ProductChecks {
         throw new AssertionError(w.read(ENTRY).toString());
     }
 
-    private static Products pass(Products input, double gap, String target, long expectedCount) {
-        Workshop w = millAt(gap);
+    private static Products pass(Workshop w, Products input, double gap, String target, long expectedCount) {
+        check(w.setGapM(ENTRY,gap),"gap refused");
+        check(w.gapM(ENTRY).orElseThrow()==gap,"gap readback");
         long total = 0;
         for (int i=0; i<input.count(); i++) {
             check(w.feedOne(ENTRY,1,input.itemId()),"refused item");
+            check(!w.setGapM(ENTRY,.001),"changed gap during processing");
             check(!w.feedOne(ENTRY,1,input.itemId()),"double feed");
             Output output = await(w);
             check(output.itemId().orElseThrow().equals(target),"unexpected grade: "+output);
@@ -115,9 +117,14 @@ final class ProductChecks {
 
     static void run() {
         edges();
-        Products plates = pass(new Products(INGOT,1),.0095,PLATE,2);
-        Products thin = pass(plates,.002,THIN,4);
-        pass(thin,.00025,FOIL,20);
+        Workshop w = millAt(.020);
+        check(!w.setGapM(ENTRY,.021) && !w.setGapM(ENTRY,Double.NaN)
+                && !w.setGapM(ENTRY,0),"invalid gap");
+        Products plates = pass(w,new Products(INGOT,1),.0095,PLATE,2);
+        w.place(new Pos(16,0,0),Part.shaft(Axis.X));
+        check(w.gapM(ENTRY).orElseThrow()==.0095,"lost gap on rebuild");
+        Products thin = pass(w,plates,.002,THIN,4);
+        pass(w,thin,.00025,FOIL,20);
         ledger();
         rework();
         System.out.println("PASS standardized products, tolerances, receipts, mass ledger and rework");

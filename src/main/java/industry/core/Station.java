@@ -32,6 +32,7 @@ final class Station implements IndustrialModule {
     }
     final Lane lane;
     private final Nip nip;
+    private double workingGapM;
     private final Part belt;
     private Deformation.Plan plan;
     private Workpiece piece;
@@ -40,6 +41,7 @@ final class Station implements IndustrialModule {
     private Workshop.State state = EMPTY;
 
     Station(Nip nip) {
+        this.workingGapM = nip.gap();
         this.opening = new Port.Material(nip.width(), Port.Direction.BOTH);
         this.lane = Lane.of(nip);
         this.nip = nip;
@@ -54,6 +56,15 @@ final class Station implements IndustrialModule {
     }
 
     boolean occupied() { return piece != null; }
+    double gapM() { return workingGapM; }
+    boolean adjustable() { return nip != null; }
+
+    /** 仅模拟压下行程，最大开口由辊径决定，不改变主轴中心的方块坐标。 */
+    boolean setGapM(double gap) {
+        if (occupied() || nip == null || !(gap >= 1e-6 && gap <= nip.gap())) return false;
+        workingGapM = gap;
+        return true;
+    }
     boolean ready() { return state == OUTPUT_BLOCKED; }
     boolean sameStructure(Station other) {
         return java.util.Objects.equals(nip, other.nip) && java.util.Objects.equals(belt, other.belt);
@@ -82,8 +93,8 @@ final class Station implements IndustrialModule {
     boolean insert(Workpiece input, int sign) {
         if (occupied() || input.width() > opening.widthM()) return false;
         if (sign != -1 && sign != 1) throw new IllegalArgumentException("方向取 ±1");
-        if (nip != null && nip.gap() > 0) {
-            plan = Deformation.plan(input, nip.gap(), nip.a().radius(), nip.b().radius(),
+        if (nip != null && workingGapM > 0) {
+            plan = Deformation.plan(input, workingGapM, nip.a().radius(), nip.b().radius(),
                     nip.a().toothed(), nip.b().toothed());
         }
         piece = input;
