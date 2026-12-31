@@ -90,6 +90,14 @@ for x in (1,12):
 box([0,3,7],[16,13,9],'teal'); box([7,3,0],[9,13,16],'teal'); finish('frame')
 box([.5,2,.5],[15.5,14,15.5],'slate'); box([1.5,1,1.5],[14.5,15,14.5],'teal')
 box([0,5,0],[16,11,16],'iron'); cylinder(5,.5,15.5,'brass'); box([5,0,5],[11,16,11],'dark'); finish('bearing')
+# Conveyor local X is the axle. The tread stays horizontal, end drums spin in the BER.
+box([1,7,0],[15,14.8,16],'dark')
+for x in (0,14):
+    box([x,2,0],[x+2,6,16],'teal')
+    for z in (1,12): box([x,6,z],[x+2,12,z+3],'brass')
+for z in range(0,16,4): box([1.05,14.8,z+.2],[14.95,15.3,z+3.8],'slate')
+for x in (1,14): box([x,15.3,0],[x+1,15.55,16],'stripe')
+finish('belt')
 for i, lamp in enumerate(('signal','dim','boost')):
     box([1,1,1],[15,15,15],'teal')
     for y in (1,12): box([0,y,0],[16,y+3,16],'slate')
@@ -112,6 +120,7 @@ names={'mill_plan':('试验轧机搭建图','Rolling Mill Plan'),'wrench':('观�
  'long_steel_plate':('长钢板','Long Steel Plate'), 'workpiece':('中间产物','Industrial Workpiece'),
  'hot_billet':('热钢坯 · 25 mm','Hot Steel Billet · 25 mm'),'steel_plate_20mm':('长厚钢板 · 20 mm','Long Steel Plate · 20 mm'),
  'steel_plate_10mm':('长钢板 · 10 mm','Long Steel Plate · 10 mm'),'motor':('创造动力源','Creative Motor'),
+ 'belt':('机械输送带','Mechanical Conveyor'),
  'frame':('支撑机架','Support Frame'),'bearing':('轴承','Bearing'),'shaft':('传动轴','Shaft'),
  'flywheel':('飞轮','Flywheel'),'roll':('光面轧辊','Smooth Roll')}
 for n in (20,40,60): names['gear_'+str(n)]=(f'{n} 齿齿轮',f'{n}-Tooth Gear')
@@ -119,6 +128,7 @@ for name in names:
     if name in models:
         variants={}
         for axis,transform in [('x',{'x':90,'y':90}),('y',{}),('z',{'x':90})]:
+            if name=='belt': transform={'y':90} if axis=='z' else {}
             for i,suffix in enumerate(('','_low','_boost') if name=='motor' else ('',)):
                 key='axis='+axis+(f',power_setting={i}' if name=='motor' else '')
                 variants[key]={'model':'principia:block/'+name+suffix,**transform}

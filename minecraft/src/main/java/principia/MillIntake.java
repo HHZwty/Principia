@@ -24,7 +24,7 @@ final class MillIntake implements IItemHandler {
     }
     static void register(RegisterCapabilitiesEvent event) {
         event.registerBlock(Capabilities.ItemHandler.BLOCK,(level,p,state,be,side) ->
-                level instanceof ServerLevel server ? new MillIntake(server,p,side) : null,ComponentType.ROLL.block.get());
+                level instanceof ServerLevel server ? new MillIntake(server,p,side) : null,ComponentType.ROLL.block.get(),ComponentType.BELT.block.get());
     }
     static boolean accept(Workshop w,Nip nip,MillControl c,ItemStack stack,boolean simulate) {
         Steel input=Steel.read(stack);
@@ -45,14 +45,23 @@ final class MillIntake implements IItemHandler {
         }
     }
     @Override public ItemStack insertItem(int slot,ItemStack stack,boolean simulate) {
-        if (!isItemValid(slot,stack) || !level.hasChunkAt(roll) || !level.getBlockState(roll).is(ComponentType.ROLL.block.get())) return stack;
+        if (!isItemValid(slot,stack) || !level.hasChunkAt(roll)) return stack;
         FactoryData data=of(level);
         Workshop w=data.at(roll); w.commit();
+        if (level.getBlockState(roll).is(ComponentType.BELT.block.get())) {
+            Lane lane=Conveyor.lane(w,pos(roll));
+            if (side!=Direction.UP && side!=null && (!side.getAxis().name().equals(lane.axis().name())
+                    || side.getAxisDirection().getStep()!=-Conveyor.sign(w,lane))) return stack;
+            if (!Conveyor.accept(w,lane,stack,simulate)) return stack;
+            if (!simulate) data.setDirty();
+            return stack.copyWithCount(stack.getCount()-1);
+        }
+        if (!level.getBlockState(roll).is(ComponentType.ROLL.block.get())) return stack;
         // On a shared roll use the actual inlet face, not the first nip in scan order.
         Nip n=null;
         for (Nip candidate:w.nips()) {
             if (!MillTool.touches(candidate,roll)) continue;
-            if (n==null) n=candidate;
+            if (side==null && n==null) n=candidate;
             if (side!=null && side.getAxis().name().equals(candidate.feedAxis().name())
                     && side.getAxisDirection().getStep()==-data.control(candidate).sign(w,candidate)) {
                 n=candidate;

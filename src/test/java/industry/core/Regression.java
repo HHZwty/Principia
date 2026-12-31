@@ -370,6 +370,15 @@ public final class Regression {
             w.remove(ROOT);w.commit();
             check(w.drainOutputs().size()==4 && w.lanes().isEmpty(),"cross refund");
         });
+        run("belt-orientation", () -> {
+            Workshop w=new Workshop();
+            w.place(ROOT,Part.belt(X,.25));
+            w.place(ROOT.offset(Z,1),Part.roll(Y,.49,false));
+            w.place(ROOT.offset(Z,1).offset(X,1),Part.roll(Y,.49,false));
+            w.commit();
+            check(w.nips().size()==1 && w.receiver(new Lane(ROOT,Z),1)==null
+                    && w.receiver(Lane.of(w.nips().get(0)),-1)==null,"upright strip turned by a flat belt");
+        });
         run("shared-exit", () -> {
             Workshop w=new Workshop();
             for(int sign:new int[]{1,-1}) rolls(w,ROOT.offset(Z,sign),.49,-3*sign,40000,false);

@@ -100,7 +100,7 @@ public final class MillTest {
         } catch(ReflectiveOperationException ex) { throw new IllegalStateException(ex); }
         finally { buf.release(); }
     }
-    @GameTest(template="empty",templateNamespace="principia_test",timeoutTicks=945)
+    @GameTest(template="empty",templateNamespace="principia_test",timeoutTicks=1950)
     public static void mill(GameTestHelper h) {
         ServerLevel level = h.getLevel();
         var p = h.makeMockServerPlayerInLevel();
@@ -108,7 +108,7 @@ public final class MillTest {
         BlockPos site = h.absolutePos(new BlockPos(7,2,7));
         var cp = new ChunkPos(site);
         BlockPos roll = new BlockPos(Math.clamp(site.getX(),cp.getMinBlockX()+3,cp.getMaxBlockX()-1),
-                site.getY(),Math.clamp(site.getZ(),cp.getMinBlockZ()+1,cp.getMaxBlockZ()-1));
+                site.getY(),Math.clamp(site.getZ(),cp.getMinBlockZ()+2,cp.getMaxBlockZ()-2));
         BlockPos exit=roll.south(), motor=roll.west(3), support=roll.east().north(), gear=roll.above().west(2);
         p.setPos(roll.getX()+.5,roll.getY(),roll.getZ()-3.5);
         for(int x=-3;x<=1;x++) for(int z=-2;z<=2;z++) level.setBlockAndUpdate(roll.offset(x,-1,z),Blocks.STONE.defaultBlockState());
@@ -137,7 +137,8 @@ public final class MillTest {
         });
         h.runAtTickTime(87,()->{
             h.assertTrue(drops(level,exit,"steel_plate_10mm")==0 && speed(level,roll)==0,"Expected low torque stall");
-            h.assertTrue(observe(h,level,roll,0,15).contains("堵转"),"No stall diagnosis");
+            String overload=observe(h,level,roll,0,15);
+            h.assertTrue(overload.contains("堵转") && overload.contains("过载"),"No stall diagnosis");
             use(p,motor,"wrench",true);
             level.setBlockAndUpdate(exit,Blocks.STONE.defaultBlockState());
         });
@@ -247,6 +248,7 @@ public final class MillTest {
                 // The GameTest origin is randomized for each JVM. Keep the fixture in one known chunk.
                 BlockPos store=new BlockPos(Integer.getInteger("principia.test.x", 8), 6, Integer.getInteger("principia.test.z", 8));
                 level.getChunkAt(store);
+                BlockPos buffer=store.above(4);
                 if (pass.equals("write")) {
                     h.assertTrue(level.isEmptyBlock(store),"Restart fixture occupied");
                     level.setBlockAndUpdate(store,Blocks.CHEST.defaultBlockState());
@@ -254,12 +256,25 @@ public final class MillTest {
                     box.setItem(0,stack.copy());
                     box.setItem(1,fullGoggles());
                     box.setChanged();
+                    level.setBlockAndUpdate(buffer,net.minecraft.world.level.block.Block.byItem(item("belt")).defaultBlockState());
+                    level.setBlockAndUpdate(buffer.west(),power);
+                    var input=level.getCapability(net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK,buffer,Direction.UP);
+                    h.assertTrue(input!=null && input.insertItem(0,stack.copy(),false).isEmpty(),"Restart belt rejected plate");
+                    level.removeBlock(buffer.west(),false);
                     System.out.println("PRINCIPIA RESTART: stored 16.5 mm plate at "+store);
                 } else if (pass.equals("read")) {
                     h.assertTrue(level.getBlockEntity(store) instanceof net.minecraft.world.level.block.entity.ChestBlockEntity,"Missing chest on restart at "+store);
                     var box=(net.minecraft.world.level.block.entity.ChestBlockEntity)level.getBlockEntity(store);
                     h.assertTrue(ItemStack.matches(stack,box.getItem(0)),"Plate parameters changed after restart");
                     h.assertTrue(ItemStack.matches(fullGoggles(),box.removeItemNoUpdate(1)),"Changed goggles after restart");
+                    var hand=p.getMainHandItem();
+                    p.setItemInHand(InteractionHand.MAIN_HAND,ItemStack.EMPTY);
+                    var hit=new BlockHitResult(Vec3.atCenterOf(buffer),Direction.UP,buffer,false);
+                    level.getBlockState(buffer).useWithoutItem(level,p,hit);
+                    int slot=p.getInventory().findSlotMatchingItem(stack);
+                    h.assertTrue(slot>=0 && ItemStack.matches(stack,p.getInventory().removeItemNoUpdate(slot)),"Belt lost custom plate on restart");
+                    p.setItemInHand(InteractionHand.MAIN_HAND,hand);
+                    level.removeBlock(buffer,false);
                     e.setItem(box.removeItemNoUpdate(0));
                     level.removeBlock(store,false);
                     System.out.println("PRINCIPIA RESTART: reloaded plate for reverse pass");
@@ -481,6 +496,100 @@ public final class MillTest {
             h.assertTrue(observe(h,level,roll,0,0).isEmpty(),"Unfitted goggles emitted data");
             equip(h,p);
             System.out.println("PRINCIPIA GOGGLES: module exchange, creative equip, diagnostics and packet round trips passed");
+            // Isolate the belt fixture: the upper return pass just ejected a loose 10 mm
+            // plate where the new infeed goes. Raising the floor can push it onto the belt.
+            p.getInventory().clearContent();
+            for (var e:level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                    new net.minecraft.world.phys.AABB(roll).inflate(3))) e.discard();
+            var belt=net.minecraft.world.level.block.Block.byItem(item("belt")).defaultBlockState();
+            for (var q:java.util.List.of(roll.north(2),roll.north(),exit)) level.setBlockAndUpdate(q,belt);
+            level.setBlockAndUpdate(roll.north(2).west(),power);
+            level.setBlockAndUpdate(exit.west(),power);
+            level.setBlockAndUpdate(exit.south(),Blocks.STONE.defaultBlockState());
+            use(p,roll.north(2),"hot_billet",false);
+            h.assertTrue(p.getMainHandItem().isEmpty(),"Manual belt feed");
+        });
+        h.runAtTickTime(957,()->{
+            String state=observe(h,level,roll.north(),0,15);
+            h.assertTrue(state.contains("带速") && state.contains("出口受阻") && state.contains("机械输送带"),"Disabled receiver accepted: "+state);
+            use(p,roll,null,false);
+            h.assertTrue(p.containerMenu.clickMenuButton(p,9),"Enable belt intake");
+            p.closeContainer();
+        });
+        h.runAtTickTime(1040,()->{
+            h.assertTrue(drops(level,exit,"steel_plate_20mm")==0 && observe(h,level,exit,0,8).contains("出口受阻"),"Belt bypassed wall");
+            level.removeBlock(exit.south(),false);
+        });
+        h.runAtTickTime(1046,()->{
+            h.assertTrue(drops(level,exit,"steel_plate_20mm")==1,"Conveyor did not deliver exactly one strip");
+            var port=level.getCapability(net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK,roll.north(),Direction.UP);
+            var thin=new ItemStack(item("cut_steel_plate_10mm"));
+            h.assertTrue(port!=null,"No belt handler");
+            h.assertTrue(port.insertItem(0,thin,true).isEmpty(),"Belt simulation rejected on empty infeed");
+            h.assertTrue(port.insertItem(0,thin,false).isEmpty(),"Simulation mutated belt");
+            h.assertTrue(!port.insertItem(0,thin,false).isEmpty(),"Belt double insert");
+        });
+        h.runAtTickTime(1082,()->{
+            h.assertTrue(observe(h,level,roll.north(),0,8).contains("出口受阻"),"Too-thin input passed");
+            use(p,roll.north(),null,false);
+            h.assertTrue(p.getInventory().countItem(item("cut_steel_plate_10mm"))==1,"Manual belt recovery");
+            var entity=new net.minecraft.world.entity.item.ItemEntity(level,roll.getX()+.5,roll.getY()+1.1,roll.getZ()-1.5,new ItemStack(item("hot_billet")));
+            entity.setNoPickUpDelay(); entity.setDeltaMovement(Vec3.ZERO); level.addFreshEntity(entity);
+        });
+        h.runAtTickTime(1094,()->{
+            h.assertTrue(level.getBlockEntity(roll.north(2)).getUpdateTag(level.registryAccess()).getInt("indicator")!=0,"Loose input not loaded");
+            level.removeBlock(roll.north(2),false);
+        });
+        h.runAtTickTime(1100,()->{
+            h.assertTrue(drops(level,roll.north(2),"hot_billet")==1,"Belt dismantle refund");
+            System.out.println("PRINCIPIA BELT: intake, backpressure, rolling, rejection, manual recovery and refund passed");
+        });
+        // A separate cross above the mill: each of the four corners belongs to a
+        // different exit. Block all four, release only the upper one, recover the rest.
+        var center=roll.above(7);
+        var outer=java.util.List.of(center.above(),center.below(),center.north(),center.south());
+        h.runAtTickTime(1102,()->{
+            p.setPos(center.getX()+.5,center.getY(),center.getZ()-3.5);
+            for (var q:java.util.List.of(center,center.above(),center.below(),center.north(),center.south())) {
+                level.setBlockAndUpdate(q,level.getBlockState(roll));
+                level.setBlockAndUpdate(q.west(2),teeth);
+                for (int dx:new int[]{-1,1}) {
+                    var end=q.offset(dx,0,0);
+                    level.setBlockAndUpdate(end,level.getBlockState(roll.east()));
+                    if (!q.equals(center)) level.setBlockAndUpdate(end.offset(q.subtract(center)),frame);
+                }
+            }
+            var source=center.west(3);
+            level.setBlockAndUpdate(source,power);
+            use(p,source,"wrench",true); use(p,source,"wrench",true);
+            for(int y:new int[]{-1,1}) for(int z:new int[]{-1,1})
+                level.setBlockAndUpdate(center.offset(0,y,z),Blocks.STONE.defaultBlockState());
+            for(var q:outer) {
+                use(p,q,"hot_billet",false);
+                h.assertTrue(p.getMainHandItem().isEmpty(),"Cross refused stock at "+q);
+            }
+        });
+        // Four simultaneous reductions require 58.65 kN m of the 60 kN m available.
+        h.runAtTickTime(1850,()->{
+            for(var q:outer) {
+                String view=observe(h,level,q,0,8);
+                h.assertTrue(view.contains("出口被挡"),"Cross not waiting: "+view.substring(0,Math.min(view.length(),450)));
+            }
+            h.assertTrue(drops(level,center,"steel_plate_20mm")==0,"Cross escaped wall");
+            level.removeBlock(center.above().south(),false);
+        });
+        h.runAtTickTime(1854,()->{
+            h.assertTrue(drops(level,center,"steel_plate_20mm")==1,"Wrong cross delivery count");
+            h.assertTrue(!observe(h,level,center.above(),0,8).contains("出口被挡"),"Wrong corner released");
+            p.getInventory().clearContent();
+            for(var q:outer.subList(1,4)) {
+                h.assertTrue(observe(h,level,q,0,8).contains("出口被挡"),"Neighbour also released");
+                use(p,q,null,true);
+                // Keep the recovered plate out of the selected slot for the next empty-hand click.
+                p.getInventory().selected++;
+            }
+            h.assertTrue(p.getInventory().countItem(item("steel_plate_20mm"))==3,"Cross recovery count");
+            System.out.println("PRINCIPIA CROSS: four loaded gaps, one open corner and three manual recoveries passed");
             h.succeed();
         });
     }

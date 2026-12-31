@@ -312,6 +312,8 @@ public final class Workshop {
         return stations.get(lane).portLane(side);
     }
     public Lane receiver(Lane lane,int side) { return stations.get(lane).receiver(side); }
+    public Nip nipAt(Lane lane) { return stations.get(lane).nip; }
+    public int commandedSign(Pos pos) { return drive.startingSign(pos); }
     public int batchDirection(Lane lane) { return stations.get(lane).direction(); }
 
     public List<Nip> nips() {

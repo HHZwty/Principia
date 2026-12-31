@@ -25,27 +25,43 @@ public final class GoggleOverlay {
                 || mc.getCameraEntity()!=mc.player || !(mc.hitResult instanceof BlockHitResult hit) || hit.getType()!=HitResult.Type.BLOCK) return null;
         return Observation.current(mc.player,hit.getBlockPos());
     }
+    private static final org.joml.Vector4f projection=new org.joml.Vector4f();
+    private static Observation projected, cached;
+    private static java.util.List<Observation.Row> brief=java.util.List.of();
+    private static boolean left;
+
     @SubscribeEvent public static void hud(RenderGuiEvent.Post event) {
         Minecraft mc=Minecraft.getInstance();
         var o=visible(mc);
-        if (o==null || o.rows().isEmpty()) return;
+        if (o==null || projected!=o || o.rows().isEmpty()) return;
+        if (cached!=o) {
+            cached=o;
+            var chosen=o.rows().stream().filter(row->!row.brief().isEmpty())
+                    .sorted(java.util.Comparator.comparingInt(Observation.Row::priority).reversed()).limit(3).toList();
+            brief=o.rows().stream().filter(chosen::contains).limit(3).toList();
+        }
+        boolean expanded=mc.player.isShiftKeyDown();
+        var rows=expanded ? o.rows() : brief;
         var g=event.getGuiGraphics();
-        int width=164;
-        for (var row:o.rows()) width=Math.max(width,mc.font.width(row.text())+18);
-        int height=24+o.rows().size()*12;
-        float scale=Math.min(1f,Math.min((g.guiWidth()*.48f-8)/width,(float)(g.guiHeight()-36)/height));
+        int sw=g.guiWidth(), sh=g.guiHeight(), width=0, height=rows.size()*11+6;
+        for (var row:rows) width=Math.max(width,mc.font.width(expanded?row.text():row.brief())+14);
+        float scale=Math.min(expanded?1f:.88f,Math.min((sw*.5f-23)/width,(sh-44f)/height));
+        if (scale<=0) return;
+        float cx=sw*(.5f+.5f*projection.x/projection.w), cy=sh*(.5f-.5f*projection.y/projection.w);
+        // Dead zone prevents side flicker on the block centre line. Leave the reticle clear.
+        if (Math.abs(cx-sw*.5f)>12) left=cx<sw*.5f;
+        float x=left ? Math.max(5,Math.min(cx-18,sw*.5f-16)-width*scale)
+                : Math.min(sw-5-width*scale,Math.max(cx+18,sw*.5f+16));
+        float top=Math.clamp(cy-height*scale*.5f,5f,sh-33-height*scale);
         g.pose().pushPose();
-        g.pose().translate(g.guiWidth()-8-width*scale,8,0);
+        g.pose().translate(Math.round(x),Math.round(top),0);
         g.pose().scale(scale,scale,1);
-        g.fill(0,0,width,height,0xd0101c25);
-        g.fill(0,0,width,16,0xea24414a);
-        g.fill(0,16,width,17,0xffdba65f);
-        g.drawString(mc.font,"PRINCIPIA  /  工程观测",7,4,0xffecf7f6,false);
-        int y=21;
-        for (var row:o.rows()) {
-            g.fill(3,y,5,y+9,row.color());
-            g.drawString(mc.font,row.text(),10,y,row.color(),false);
-            y+=12;
+        g.fill(0,0,width,height,expanded?0xe2111e27:0xb5101c25);
+        int y=4;
+        for (var row:rows) {
+            g.fill(3,y,5,y+8,row.color());
+            g.drawString(mc.font,expanded?row.text():row.brief(),9,y,row.color(),false);
+            y+=11;
         }
         g.pose().popPose();
     }
@@ -53,7 +69,13 @@ public final class GoggleOverlay {
         if (event.getStage()!=RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES) return;
         var mc=Minecraft.getInstance();
         var o=visible(mc);
-        if (o==null || (o.rotation()==null && o.path()==null)) return;
+        projected=null;
+        if (o==null) return;
+        var offset=Vec3.atCenterOf(o.target()).subtract(event.getCamera().getPosition());
+        projection.set((float)offset.x,(float)offset.y,(float)offset.z,1f)
+                .mul(event.getModelViewMatrix()).mul(event.getProjectionMatrix());
+        if (projection.w>.001f && projection.isFinite()) projected=o;
+        if (o.rotation()==null && o.path()==null) return;
         var pose=event.getPoseStack();
         var eye=event.getCamera().getPosition();
         var buffers=mc.renderBuffers().bufferSource();

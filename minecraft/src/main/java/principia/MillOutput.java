@@ -52,9 +52,11 @@ final class MillOutput {
     }
 
     static void take(ServerLevel level, Workshop w, Nip nip, Player player) {
-        Lane lane = Lane.of(nip);
+        take(level,w,Lane.of(nip),nip,player);
+    }
+    static void take(ServerLevel level, Workshop w, Lane lane, Nip nip, Player player) {
         var piece = w.read(lane).orElseThrow().piece();
-        var out = of(level).control(nip).pending(w,nip);
+        var out = nip==null ? null : of(level).control(nip).pending(w,nip);
         if (piece.isEmpty() && out == null) { MillTool.say(player,"工位是空的，成品会从出口自动掉出。"); return; }
         ItemStack one=Steel.stack(piece.isPresent() ? piece.get() : out.piece());
         if (one.isEmpty()) { MillTool.say(player,"无法识别工件，已保留原件。"); return; }
@@ -67,9 +69,9 @@ final class MillOutput {
         else inv.getItem(slot).grow(1);
         inv.setChanged();
         // A manual recovery must leave the nip empty for adjustment, even with a live hopper.
-        MillControl c=of(level).control(nip);
-        boolean paused=c.auto;
-        c.auto=false;
+        MillControl c=nip==null ? null : of(level).control(nip);
+        boolean paused=c!=null && c.auto;
+        if (paused) c.auto=false;
         of(level).setDirty();
         var message=net.minecraft.network.chat.Component.literal("已取回 ").append(one.getHoverName());
         if (paused) message.append(" · 已关闭自动送料");

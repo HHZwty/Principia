@@ -74,6 +74,20 @@ final class FactoryData extends SavedData {
         }
     }
 
+    private boolean transfer(ServerLevel level, Workshop w,Lane from,Lane out,Lane to,int sign,industry.core.Workpiece piece) {
+        // A completed strip at a blocked mouth remains recoverable at its source, even
+        // after a restart. A belt may not discharge backwards or coast through a brake.
+        if (w.nipAt(from)==null && (w.speed(from.pos())==0 || Conveyor.sign(w,from)!=sign)) return false;
+        if (to==null) return MillOutput.clear(level,block(out.pos()));
+        Nip n=w.nipAt(to);
+        if (n==null) return w.speed(to.pos())!=0 && Conveyor.sign(w,to)==sign;
+        var c=control(n);
+        if (!c.auto || !c.ready(w,n) || c.sign(w,n)!=sign || Steel.from(piece)==null
+                || Steel.gauge(piece)<=Math.round(w.gapM(to).orElseThrow()*10000)) return false;
+        c.receiving(sign);
+        return true;
+    }
+
     static void tick(LevelTickEvent.Post event) {
         if (!(event.getLevel() instanceof ServerLevel level)) return;
         FactoryData data = of(level);
@@ -99,8 +113,10 @@ final class FactoryData extends SavedData {
                 if (c.reverse) reversed.add(lane);
                 if (w.ticks()%4==0) MillIntake.scan(level,w,nip,c);
             }
-            w.tickInterlocked(stopped,reversed,(from,out,to,sign,piece) ->
-                    to!=null || MillOutput.clear(level,block(out.pos())));
+            if (w.ticks()%4==0) w.partsView().forEach((p,part)->{
+                if (part.kind()==industry.core.Kind.BELT) Conveyor.scan(level,w,p);
+            });
+            w.tickInterlocked(stopped,reversed,(from,out,to,sign,piece) -> data.transfer(level,w,from,out,to,sign,piece));
             MillOutput.eject(level,w);
             data.setDirty();
             if (w.partsView().isEmpty() && w.pendingOutputs().isEmpty()) { iter.remove(); continue; }
@@ -108,7 +124,8 @@ final class FactoryData extends SavedData {
             for (Pos p : w.partsView().keySet()) {
                 BlockPos at = block(p);
                 if (chunk.getBlockState(at).getBlock() instanceof MachineBlock b && b.type.moving()
-                        && chunk.getBlockEntity(at) instanceof Rotor rotor) rotor.publish(w.angle(p),w.speed(p),indicators.getOrDefault(p,0));
+                        && chunk.getBlockEntity(at) instanceof Rotor rotor) rotor.publish(w.angle(p),w.speed(p),
+                                b.type==ComponentType.BELT ? Conveyor.icon(w,p) : indicators.getOrDefault(p,0));
             }
         }
     }
@@ -116,7 +133,6 @@ final class FactoryData extends SavedData {
     private Map<Pos,Integer> indicators(Workshop w) {
         var result = new HashMap<Pos,Integer>();
         for (var nip : w.nips()) {
-
             Lane lane=Lane.of(nip);
             MillControl c=control(nip);
             var reading=w.read(lane).orElseThrow();

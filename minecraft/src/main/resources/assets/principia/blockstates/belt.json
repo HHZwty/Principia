@@ -1,0 +1,14 @@
+{
+  "variants": {
+    "axis=x": {
+      "model": "principia:block/belt"
+    },
+    "axis=y": {
+      "model": "principia:block/belt"
+    },
+    "axis=z": {
+      "model": "principia:block/belt",
+      "y": 90
+    }
+  }
+}

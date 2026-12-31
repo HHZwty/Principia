@@ -6,7 +6,7 @@ import java.util.Locale;
 import net.neoforged.neoforge.registries.DeferredBlock;
 
 enum ComponentType {
-    MOTOR, FRAME, BEARING, SHAFT, GEAR_20, GEAR_40, GEAR_60, FLYWHEEL, ROLL;
+    MOTOR, FRAME, BEARING, SHAFT, GEAR_20, GEAR_40, GEAR_60, FLYWHEEL, ROLL, BELT;
     DeferredBlock<MachineBlock> block;
     String id() { return name().toLowerCase(Locale.ROOT); }
     boolean moving() { return this != FRAME && this != MOTOR && this != BEARING; }
@@ -20,6 +20,7 @@ enum ComponentType {
             case GEAR_40 -> Part.gear(axis, 40);
             case GEAR_60 -> Part.gear(axis, 60);
             case FLYWHEEL -> Part.flywheel(axis, 1500);
+            case BELT -> Part.belt(axis==Axis.Y ? Axis.X : axis,.25);
             case ROLL -> Part.roll(axis, .49, false);
         };
     }

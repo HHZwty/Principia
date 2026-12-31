@@ -29,6 +29,9 @@ final class Station implements IndustrialModule {
     void bind(int side, Lane mouth, Map<Lane,Station> receivers) {
         Lane next=mouth.next(side);
         Station target=receivers.get(next);
+        // A belt carries flat stock. Sharing a travel axis alone does not turn a
+        // vertical strip onto its side, nor connect two perpendicular roll gaps.
+        if (target!=null && surfaceNormal()!=target.surfaceNormal()) target=null;
         double width=opening.widthM();
         if (target!=null) {
             var link=Connection.between(mouth.pos(),this,next.pos(),target,Port.Domain.MATERIAL);
@@ -37,6 +40,7 @@ final class Station implements IndustrialModule {
         Route route=new Route(next,target,width);
         if (side<0) negative=route; else positive=route;
     }
+    private Axis surfaceNormal() { return nip==null ? Axis.Y : nip.normal(); }
     private Route route(int side) { return side>0 ? positive : negative; }
     Lane portLane(int side) { return route(side).next(); }
     Lane receiver(int side) { Station s=route(side).receiver(); return s==null ? null : s.lane; }
@@ -182,7 +186,7 @@ final class Station implements IndustrialModule {
                 if (route.receiver()==null && parts.containsKey(route.next().pos())) yield "清理出口障碍或对齐相邻物料端口";
                 if (piece.width() > route.widthM()) yield "下游开口过窄，需容纳 " + piece.width() + " m 宽的工件";
                 if (route.receiver() != null && route.receiver().occupied()) yield "下游有工件，请先疏通下游";
-                yield "出口已释放，下一刻将重试";
+                yield "等待出口或下游接收，请检查通路、动力、方向、自动送料和辊隙";
             }
         };
         int positive = nip == null ? (belt.axis()==Axis.X ? 1 : -1) : nip.feedSign();

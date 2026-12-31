@@ -26,13 +26,16 @@ import static principia.Goggles.Module.*;
 /** One bounded, read-only snapshot for one observer. No client-supplied positions. */
 record Observation(ResourceLocation dimension, BlockPos target, int mask, List<Row> rows,
                    Direction rotation, Path path) implements CustomPacketPayload {
-    record Row(int color,String text) {}
+    record Row(int color,String text,String brief,int priority) {
+        Row(int color,String text) { this(color,text,text,color==ALERT?5:1); }
+    }
     record Path(BlockPos anchor,Direction normal,Direction feed,BlockPos inlet,BlockPos outlet,boolean blocked,BlockPos support) {}
     private static final int ALERT=0xffff9077;
     private static final Type<Observation> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath(Principia.ID,"observation"));
     static final StreamCodec<FriendlyByteBuf,Observation> CODEC=StreamCodec.of((b,o)->{
         b.writeResourceLocation(o.dimension); b.writeBlockPos(o.target); b.writeByte(o.mask);
-        b.writeCollection(o.rows,(buf,r)->{ buf.writeInt(r.color); buf.writeUtf(r.text,128); });
+        b.writeCollection(o.rows,(buf,r)->{ buf.writeInt(r.color); buf.writeUtf(r.text,128); buf.writeBoolean(!r.brief.equals(r.text));
+            if (!r.brief.equals(r.text)) buf.writeUtf(r.brief,96); buf.writeByte(r.priority); });
         b.writeNullable(o.rotation,FriendlyByteBuf::writeEnum);
         b.writeNullable(o.path,(buf,p)->{
             buf.writeBlockPos(p.anchor); buf.writeEnum(p.normal);
@@ -40,7 +43,10 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
             buf.writeNullable(p.support,(out,pos)->out.writeBlockPos(pos));
         });
     },b->new Observation(b.readResourceLocation(),b.readBlockPos(),b.readUnsignedByte(),
-        b.readCollection(FriendlyByteBuf.limitValue(ArrayList::new,24),buf->new Row(buf.readInt(),buf.readUtf(128))),
+        b.readCollection(FriendlyByteBuf.limitValue(ArrayList::new,24),buf->{
+            int color=buf.readInt(); String text=buf.readUtf(128);
+            return new Row(color,text,buf.readBoolean()?buf.readUtf(96):text,buf.readUnsignedByte());
+        }),
         b.readNullable(buf->buf.readEnum(Direction.class)),
         b.readNullable(buf->new Path(buf.readBlockPos(),buf.readEnum(Direction.class),
             buf.readNullable(in->in.readEnum(Direction.class)),buf.readBlockPos(),buf.readBlockPos(),buf.readBoolean(),buf.readNullable(in->in.readBlockPos())))));
@@ -100,9 +106,10 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
                 case FLYWHEEL -> fmt("飞轮 · %.0f kg·m²",part.inertia());
                 case SHAFT -> "传动轴";
                 case BEARING -> "轴承";
+                case BELT -> "机械输送带";
                 case FRAME -> "支撑机架";
             };
-            rows.add(new Row(IDENTITY.color,frame ? spec : spec+"  /  "+part.axis()+" 轴"));
+            rows.add(new Row(IDENTITY.color,frame ? spec : spec+"  /  "+part.axis()+" 轴",spec,1));
         }
         if (frame) {
             if (PATH.in(mask) || rows.isEmpty()) rows.add(new Row(PATH.in(mask)?PATH.color:0xffa8bfcb,"静态支撑 · 无转轴"));
@@ -110,31 +117,50 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
             if (MOTION.in(mask)) {
                 double omega=w.speed(p);
                 rotation=direction(part.axis(),(int)Math.signum(omega));
-                rows.add(new Row(MOTION.color,fmt("%+.1f RPM  /  %+.2f rad/s",omega*30/Math.PI,omega)));
-                if (part.radius()>0) rows.add(new Row(MOTION.color,fmt("辊面线速  %.3f m/s",Math.abs(omega)*part.radius())));
+                rows.add(new Row(MOTION.color,fmt("%+.1f RPM  /  %+.2f rad/s",omega*30/Math.PI,omega),fmt("%+.1f RPM",omega*30/Math.PI),3));
+                if (part.radius()>0) rows.add(new Row(MOTION.color,fmt(b.type==ComponentType.BELT?"带速  %.3f m/s":"辊面线速  %.3f m/s",Math.abs(omega)*part.radius()),fmt("%.2f m/s",Math.abs(omega)*part.radius()),b.type==ComponentType.BELT?4:0));
             }
             if (DRIVE.in(mask)) w.observe(p).ifPresent(train->{
                 var shaft=train.shaft();
-                rows.add(new Row(DRIVE.color,"整链折算 · 负载 / 启动能力"));
-                rows.add(new Row(DRIVE.color,fmt("%.2f / %.2f kN·m",shaft.requiredTorque()/1000,Math.abs(shaft.signedStartingTorque())/1000)));
-                rows.add(new Row(DRIVE.color,fmt("加工需求估算  %.2f kW",train.loadWatts()/1000)));
-                rows.add(new Row(DRIVE.color,fmt("阻尼 %.1f W  /  储能 %.2f kJ",train.lossWatts(),train.energyJ()/1000)));
+                rows.add(new Row(DRIVE.color,"整链折算 · 负载 / 启动能力","",0));
+                rows.add(new Row(DRIVE.color,fmt("%.2f / %.2f kN·m",shaft.requiredTorque()/1000,Math.abs(shaft.signedStartingTorque())/1000),fmt("负载 %.1f kN·m",shaft.requiredTorque()/1000),2));
+                rows.add(new Row(DRIVE.color,fmt("加工需求估算  %.2f kW",train.loadWatts()/1000),fmt("%.2f kW",train.loadWatts()/1000),1));
+                rows.add(new Row(DRIVE.color,fmt("阻尼 %.1f W  /  储能 %.2f kJ",train.lossWatts(),train.energyJ()/1000),"",0));
             });
         }
         if (DRIVE.in(mask)) w.rating(p).ifPresent(r->{
             boolean fast=r.speedFraction()>=.8;
             rows.add(new Row(fast?ALERT:DRIVE.color,fmt("%s %.0f RPM · %.0f%%",r.governed()?"限速中":fast?"临近极限":"链限速",
-                    r.maxOmega()*30/Math.PI,100*r.speedFraction())));
-            if (fast) rows.add(new Row(ALERT,"限速件  "+block(r.limitingPart()).toShortString()));
+                    r.maxOmega()*30/Math.PI,100*r.speedFraction()),fmt("%s %.0f%%",r.governed()?"限速中":"转速",100*r.speedFraction()),fast?7:0));
+            if (fast) rows.add(new Row(ALERT,"限速件  "+block(r.limitingPart()).toShortString(),"",0));
             if (r.loadFraction()>=.8) rows.add(new Row(ALERT,fmt("%s · 启动需求 %.0f%%",r.loadFraction()>=1?"过载":"高负载",100*r.loadFraction())));
         });
         Path path=null;
         if (PATH.in(mask) && !frame) {
             if (w.locked(p)) rows.add(new Row(ALERT,"传动锁死 · 检查齿轮闭环"));
             if (part.isRoll()) path=inspect(level,data,w,hit,rows);
+            else if (b.type==ComponentType.BELT) path=belt(level,w,p,rows);
             else if (!w.locked(p)) rows.add(w.powered(p) ? new Row(PATH.color,"传动链 · 已接动力") : new Row(ALERT,"传动链 · 未接动力"));
         }
         return new Observation(level.dimension().location(),at,mask,List.copyOf(rows),rotation,path);
+    }
+    private static Path belt(ServerLevel level,Workshop w,Pos p,List<Row> rows) {
+        Lane lane=Conveyor.lane(w,p);
+        var reading=w.read(lane).orElseThrow();
+        int sign=w.batchDirection(lane);
+        if (sign==0) sign=Conveyor.sign(w,lane);
+        if (sign==0) { rows.add(new Row(ALERT,"带轮未接动力")); return null; }
+        BlockPos inlet=block(w.port(lane,-sign).pos()), exit=block(w.port(lane,sign).pos());
+        boolean blocked=reading.state()==Workshop.State.OUTPUT_BLOCKED ||
+                (w.receiver(lane,sign)==null && !MillOutput.clear(level,exit));
+        String status=!w.powered(p)?"带轮未接动力":reading.state()==Workshop.State.WRONG_DIRECTION?"逆向 · 请取回":
+                blocked?"出口受阻":reading.piece().isEmpty()?"空带":fmt("输送 %.0f%%",reading.progress()*100);
+        boolean fault=blocked || !w.powered(p) || reading.state()==Workshop.State.WRONG_DIRECTION;
+        rows.add(new Row(fault?ALERT:PATH.color,status,status,fault?7:4));
+        rows.add(new Row(PATH.color,"入口 "+inlet.toShortString(),"",0));
+        rows.add(new Row(blocked?ALERT:PATH.color,"出口 "+exit.toShortString(),"",0));
+        if (blocked) rows.add(new Row(ALERT,"查下游动力、方向、自动送料与辊隙","",0));
+        return new Path(block(p),Direction.UP,direction(lane.axis(),sign),inlet,exit,blocked,null);
     }
     private static Path inspect(ServerLevel level,FactoryData data,Workshop w,BlockHitResult hit,List<Row> rows) {
         Nip nip=MillTool.find(w,hit.getBlockPos(),hit.getLocation());
@@ -147,28 +173,28 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
         boolean pending=c.pending(w,nip)!=null, occupied=reading.piece().isPresent();
         int sign=occupied || pending ? c.batchSign(nip) : c.sign(w,nip);
         var status=MillMenu.status(w,nip,c,reading,pending,d.missingSupports());
-        rows.add(new Row(PATH.color,fmt("%s  /  辊隙 %.1f mm",MillTool.title(w,nip),d.gapM()*1000)));
+        rows.add(new Row(PATH.color,fmt("%s  /  辊隙 %.1f mm",MillTool.title(w,nip),d.gapM()*1000),fmt("%s %.1f mm",MillTool.title(w,nip).replace("轧机 · ","").replace("轧机控制台","辊隙"),d.gapM()*1000),4));
         boolean fault=switch(status) { case IDLE,RUNNING,STOPPED,FINISH -> false; default -> true; };
         String progress=pending ? " · 成品待取" : occupied ? fmt(" · %.0f%%",Math.floor(reading.progress()*100)) : "";
-        rows.add(new Row(fault?ALERT:PATH.color,status.label+progress));
+        rows.add(new Row(fault?ALERT:PATH.color,status.label+progress,status.label+progress,fault?7:4));
         BlockPos support=null;
         if (!d.missingSupports().isEmpty()) {
             support=block(d.missingSupports().getFirst());
-            rows.add(new Row(ALERT,"查轴承与机架  "+support.toShortString()));
+            rows.add(new Row(ALERT,"查轴承与机架  "+support.toShortString(),"查轴承与机架",5));
         }
         boolean blocked=pending || reading.state()==Workshop.State.OUTPUT_BLOCKED;
         Direction feed=direction(nip.feedAxis(),sign);
         BlockPos inlet=block(nip.anchor()), exit=inlet;
         if (feed!=null) {
             inlet=block(w.port(lane,-sign).pos());
-            rows.add(new Row(PATH.color,(c.auto?"自动":"手动")+"入口 "+(sign>0?"-":"+")+nip.feedAxis()+"  "+inlet.toShortString()));
+            rows.add(new Row(PATH.color,(c.auto?"自动":"手动")+"入口 "+(sign>0?"-":"+")+nip.feedAxis()+"  "+inlet.toShortString(),"",0));
             Lane next=w.port(lane,sign);
             exit=block(next.pos());
             boolean downstream=w.receiver(lane,sign)!=null;
             boolean loaded=level.isInWorldBounds(exit) && level.hasChunkAt(exit);
             blocked |= !downstream && (!loaded || !level.isEmptyBlock(exit));
             String label=!loaded?"出口不可用":blocked?"出口受阻":downstream?"下游":"出口";
-            rows.add(new Row(blocked?ALERT:PATH.color,label+" "+(sign>0?"+":"-")+nip.feedAxis()+"  "+exit.toShortString()));
+            rows.add(new Row(blocked?ALERT:PATH.color,label+" "+(sign>0?"+":"-")+nip.feedAxis()+"  "+exit.toShortString(),label+" "+(sign>0?"+":"-")+nip.feedAxis(),blocked?5:0));
         }
         return new Path(block(nip.anchor()),direction(nip.normal(),1),feed,inlet,exit,blocked,support);
     }

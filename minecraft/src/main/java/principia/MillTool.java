@@ -77,6 +77,7 @@ final class MillTool extends Item {
             w.commit();
             Nip nip = find(w,p,ctx.getClickLocation());
             if (mode == Mode.INSPECT) inspect(level,p,player,state,w,nip);
+            else if (state.is(BELT.block.get())) Conveyor.use(level,w,pos(p),player,ctx.getItemInHand());
             else if (nip == null) say(player,"请点两根平行光面辊中的任意一根。辊轴须同向，部件须在同一区块。");
             else if (player.isShiftKeyDown()) MillOutput.take(level,w,nip,player);
             else feed(level,player,w,nip,ctx.getItemInHand());
@@ -162,6 +163,14 @@ final class MillTool extends Item {
             if (r.loadFraction()>=.8) say(player,"%s · 整链启动需求 %.0f%%，建议减速增扭或分道次。",r.loadFraction()>=1?"§c过载§f":"高负载",100*r.loadFraction());
         });
         if (b.type == MOTOR) say(player,"启动扭矩 %d N·m。潜行右键切换 40,000 → 10,000 → 60,000。",(int)b.part(state).maxTorque());
+        if (b.type == BELT) {
+            Lane belt=Conveyor.lane(w,pos(p));
+            int sign=Conveyor.sign(w,belt);
+            var d=w.diagnose(belt).orElseThrow();
+            say(player,"带速 %.2f m/s · %s · %s",Math.abs(omega)*b.part(state).radius(),
+                    sign==0?"无动力":"出口 "+block(w.port(belt,sign).pos()).toShortString(),
+                    d.reading().state()==Workshop.State.OUTPUT_BLOCKED?"检查下游动力、方向、自动送料和辊隙":d.action());
+        }
         if (b.type == ROLL && n == null) say(player,"未找到配对辊，请检查轴向、平行位置和区块边界。");
         if (n == null) return;
         var control=of(level).control(n);
@@ -185,6 +194,10 @@ final class MillTool extends Item {
         if (!player.isCreative()) return;
         Workshop w = of(level).at(p);
         w.commit();
+        if (level.getBlockState(p).is(BELT.block.get())) {
+            Conveyor.use(level,w,pos(p),player,ItemStack.EMPTY);
+            return;
+        }
         Nip n = find(w,p,hit);
         if (n == null) {
             say(player,"请空手右键成对的光面轧辊打开面板。拆机退料会自动掉出。");

@@ -28,6 +28,13 @@ final class MachineBlock extends RotatedPillarBlock implements EntityBlock {
         super.createBlockStateDefinition(b);
         b.add(POWER);
     }
+    @Override public BlockState getStateForPlacement(net.minecraft.world.item.context.BlockPlaceContext ctx) {
+        if (type!=ComponentType.BELT) return super.getStateForPlacement(ctx);
+        // Top placement follows the sight line; a side click copies the axle face.
+        Direction face=ctx.getClickedFace();
+        Direction.Axis axle=face.getAxis().isVertical() ? ctx.getHorizontalDirection().getClockWise().getAxis() : face.getAxis();
+        return defaultBlockState().setValue(AXIS,axle);
+    }
     Part part(BlockState state) {
         return type.part(Axis.valueOf(state.getValue(AXIS).name()), state.getValue(POWER));
     }

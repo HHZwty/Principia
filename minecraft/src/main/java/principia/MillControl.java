@@ -20,6 +20,7 @@ final class MillControl {
         // Saves before alpha.5 used only the geometric direction and the reverse switch.
         return batchSign!=0 ? batchSign : reverse ? -nip.feedSign() : nip.feedSign();
     }
+    void receiving(int sign) { batchSign=sign; }
     Lane exit(Nip nip) { return Lane.of(nip).next(batchSign(nip)); }
     boolean feed(Workshop w,Nip nip,Steel input) {
         int direction=sign(w,nip);

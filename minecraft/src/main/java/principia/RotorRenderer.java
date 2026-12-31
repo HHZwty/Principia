@@ -27,6 +27,10 @@ public final class RotorRenderer implements BlockEntityRenderer<Rotor> {
     @Override public void render(Rotor rotor, float partial, PoseStack pose, MultiBufferSource buffers, int light, int overlay) {
         var state = rotor.getBlockState();
         if (!(state.getBlock() instanceof MachineBlock b) || !b.type.moving()) return;
+        if (b.type==ComponentType.BELT) {
+            belt(rotor,partial,pose,buffers,light,overlay,b);
+            return;
+        }
         pose.pushPose();
         pose.translate(.5,.5,.5);
         switch (state.getValue(MachineBlock.AXIS)) {
@@ -52,7 +56,38 @@ public final class RotorRenderer implements BlockEntityRenderer<Rotor> {
         var n=net.minecraft.world.phys.Vec3.atLowerCornerOf(net.minecraft.core.Direction.fromAxisAndDirection(normal,net.minecraft.core.Direction.AxisDirection.POSITIVE).getNormal());
         var a=net.minecraft.world.phys.Vec3.atLowerCornerOf(net.minecraft.core.Direction.fromAxisAndDirection(axis,net.minecraft.core.Direction.AxisDirection.POSITIVE).getNormal());
         var point=n.scale(.5).add(a.cross(n).scale(code<0 ? -.88 : .88));
-        var icon = switch (Math.abs(code)) {
+        pose.pushPose();
+        pose.translate(.5+point.x,.5+point.y,.5+point.z);
+        icon(Math.abs(code),rotor,pose,buffers,overlay);
+        pose.popPose();
+    }
+    private void belt(Rotor rotor,float partial,PoseStack pose,MultiBufferSource buffers,int light,int overlay,MachineBlock b) {
+        pose.pushPose();
+        pose.translate(.5,.5,.5);
+        boolean z=rotor.getBlockState().getValue(MachineBlock.AXIS)==net.minecraft.core.Direction.Axis.Z;
+        if (z) pose.mulPose(Axis.YP.rotationDegrees(-90));
+        items.renderStatic(models.computeIfAbsent(b,ItemStack::new),ItemDisplayContext.NONE,light,overlay,pose,buffers,rotor.getLevel(),0);
+        var shaft=models.computeIfAbsent(ComponentType.SHAFT.block.get(),ItemStack::new);
+        for (int end=-1;end<=1;end+=2) {
+            pose.pushPose();
+            pose.translate(0,.035,end*.31);
+            pose.mulPose(Axis.ZP.rotationDegrees(-90));
+            pose.mulPose(Axis.YP.rotation((float)rotor.phase(partial)));
+            pose.scale(1.1f,1.025f,1.1f);
+            items.renderStatic(shaft,ItemDisplayContext.NONE,light,overlay,pose,buffers,rotor.getLevel(),0);
+            pose.popPose();
+        }
+        pose.popPose();
+        if (rotor.indicator==0) return;
+        int value=Math.abs(rotor.indicator);
+        double travel=Math.signum(rotor.indicator)*((value/32)/8.0-.5)*.82;
+        pose.pushPose();
+        pose.translate(.5+(z?travel:0),1.18,.5+(z?0:travel));
+        icon(value%32,rotor,pose,buffers,overlay);
+        pose.popPose();
+    }
+    private void icon(int code,Rotor rotor,PoseStack pose,MultiBufferSource buffers,int overlay) {
+        var icon = switch (code) {
             case 2 -> Principia.WORKPIECE.get();
             case 3 -> Principia.CUT10.get();
             case 4 -> Principia.CUT20.get();
@@ -60,11 +95,8 @@ public final class RotorRenderer implements BlockEntityRenderer<Rotor> {
             case 20 -> Principia.PLATE.get();
             default -> Principia.BILLET.get();
         };
-        pose.pushPose();
-        pose.translate(.5+point.x,.5+point.y,.5+point.z);
         pose.mulPose(entities.cameraOrientation());
         pose.scale(.68f,.68f,.68f);
         items.renderStatic(new ItemStack(icon),ItemDisplayContext.NONE,0xf000f0,overlay,pose,buffers,rotor.getLevel(),0);
-        pose.popPose();
     }
 }

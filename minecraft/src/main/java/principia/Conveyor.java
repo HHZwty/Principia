@@ -1,0 +1,67 @@
+package principia;
+
+import industry.core.*;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.AABB;
+import static principia.FactoryData.*;
+
+/** One whole workpiece per cell. Adjacent surface ports share the same linear velocity. */
+final class Conveyor {
+    private Conveyor() {}
+    static Lane lane(Workshop w,Pos p) {
+        return new Lane(p,w.partsView().get(p).axis()==Axis.X ? Axis.Z : Axis.X);
+    }
+    static int sign(Workshop w,Lane lane) {
+        int k=lane.axis()==Axis.Z ? 1 : -1;
+        int actual=(int)Math.signum(w.speed(lane.pos()));
+        return k*(actual==0 ? w.commandedSign(lane.pos()) : actual);
+    }
+    static boolean accept(Workshop w,Lane lane,ItemStack stack,boolean simulate) {
+        Steel steel=Steel.read(stack);
+        int dir=sign(w,lane);
+        return steel!=null && dir!=0 && w.powered(lane.pos()) && w.batchDirection(lane)==0
+                && (simulate || w.feed(lane,dir,steel.piece()));
+    }
+    static void use(ServerLevel level,Workshop w,Pos p,Player player,ItemStack held) {
+        Lane lane=lane(w,p);
+        if (held.isEmpty() || player.isShiftKeyDown()) {
+            MillOutput.take(level,w,lane,null,player);
+            return;
+        }
+        var inv=player.getInventory();
+        for(int slot=0;slot<inv.getContainerSize();slot++) if (inv.getItem(slot)==held) {
+            if (!accept(w,lane,held,false)) { MillTool.say(player,"请检查带轮动力和带上工件。空手右键取料。"); return; }
+            inv.setItem(slot,held.copyWithCount(held.getCount()-1));
+            inv.setChanged(); of(level).setDirty();
+            return;
+        }
+    }
+    // Scan only the head of a powered run, never every belt in the factory.
+    static void scan(ServerLevel level,Workshop w,Pos p) {
+        if (!w.powered(p)) return;
+        Lane lane=lane(w,p);
+        int dir=sign(w,lane);
+        if (dir==0 || w.batchDirection(lane)!=0 || w.receiver(lane,-dir)!=null) return;
+        BlockPos top=block(p).above();
+        if (!level.isEmptyBlock(top)) return;
+        for (ItemEntity e:level.getEntitiesOfClass(ItemEntity.class,new AABB(top),ItemEntity::isAlive)) {
+            if (e.hasPickUpDelay() || !e.blockPosition().equals(top) || !accept(w,lane,e.getItem(),false)) continue;
+            int count=e.getItem().getCount();
+            if (count==1) e.discard(); else e.setItem(e.getItem().copyWithCount(count-1));
+            break;
+        }
+    }
+    static int icon(Workshop w,Pos p) {
+        Lane lane=lane(w,p);
+        int dir=w.batchDirection(lane);
+        if (dir==0) return 0;
+        var reading=w.read(lane).orElseThrow();
+        Steel steel=Steel.from(reading.piece().orElseThrow());
+        // Eight visible steps; no separate motion packets per item.
+        return dir*((steel==null?2:steel.indicator())+32*(int)(reading.progress()*8));
+    }
+}
