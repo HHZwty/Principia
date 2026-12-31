@@ -67,8 +67,9 @@ final class CutterScreen extends AbstractContainerScreen<CutterMenu> {
         text(g,"送料轴  "+menu.value(FEED_RPM)/10.0+" RPM",20,59,TEAL);
         right(g,rotary ? "刀轴  "+menu.value(KNIFE_RPM)/10.0+" RPM" : "短余料向下排出",59,TEAL);
         Steel piece=menu.plate(INSIDE), stock=menu.plate(STOCK);
-        text(g,"机内  "+(piece==null ? "空" : piece.dimensions()),20,78,LIGHT);
-        right(g,"本刀  "+menu.value(PROGRESS)/10+"%",78,GRAY);
+        text(g,"机内  "+(piece==null ? "空" : piece.label()+"  "+piece.dimensions()),20,76,LIGHT);
+        text(g,"本刀  "+menu.value(PROGRESS)/10+"%",20,86,GRAY);
+        if (piece!=null) right(g,piece.massText(),86,GRAY);
         text(g,"背包选料  /  板厚 ≤ 20 mm",14,116,GRAY);
         if (stock!=null) right(g,stock.label()+" × "+menu.value(COUNT),116,GOLD);
         text(g,stock!=null ? stock.dimensions()+"  ·  "+stock.massText() : rotary ? "暂无钢板，请先轧制热钢坯" : "暂无合适钢板，请检查板长和定尺",14,132,LIGHT);

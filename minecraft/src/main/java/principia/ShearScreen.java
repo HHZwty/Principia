@@ -77,7 +77,7 @@ final class ShearScreen extends AbstractContainerScreen<ShearMenu> {
         text(g,"切缝 0 mm  ·  无损",190,8,GOLD);
         Steel s=menu.input();
         if (s==null) return;
-        text(g,"原板  "+s.dimensions()+"  ·  "+s.massText(),13,35,LIGHT);
+        text(g,s.label()+"  "+s.dimensions()+"  ·  "+s.massText(),13,35,LIGHT);
         text(g,"刀位",14,61,GOLD); text(g,"mm",123,61,GRAY);
         var parts=menu.preview(length());
         if (parts==null) {

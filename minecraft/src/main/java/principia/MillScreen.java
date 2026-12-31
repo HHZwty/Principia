@@ -166,11 +166,13 @@ public final class MillScreen extends AbstractContainerScreen<MillMenu> {
         text(g,String.format(Locale.ROOT,"%s首轴 %.1f / %.1f kN·m    负载 %s",menu.value(OCCUPIED)==0?"预计":"",need/10.,max/10.,load),19,103,need>max ? BRASS : DIM,262);
         int units=menu.value(UNITS_LO)+(menu.value(UNITS_HI)<<15);
         if (gauge>0 && gap>0 && units>0 && units<=Steel.FULL && (gauge!=Steel.BILLET || units==Steel.FULL)) {
-            Steel input=new Steel(gauge,units);
+            Steel input=new Steel(gauge,units,menu.value(REMNANT)!=0);
             boolean done=status==Status.BLOCKED || menu.value(PROGRESS)==100;
             String name=menu.value(RESERVED)!=0?"带头":done?"成品":menu.value(OCCUPIED)!=0?"在机":menu.value(STOCK)==0?"示例":"选料";
-            text(g,name+"  "+input.dimensions()+"  ·  "+input.massText(),19,123,WHITE,262);
-            Steel output=done || gap>=gauge ? input : new Steel(gap,units);
+            String mass=input.massText();
+            text(g,name+" "+input.label()+"  "+input.dimensions(),19,123,WHITE,256-font.width(mass));
+            text(g,mass,281-font.width(mass),123,WHITE,font.width(mass));
+            Steel output=done || gap>=gauge ? input : new Steel(gap,units,input.remnant());
             String result=done ? "已完成  "+output.label()+" ×1 · 可取回" : gap>=gauge ? "不能轧制 · 辊隙须小于来料厚度" :
                     "预计  "+output.label()+" ×1  ·  "+Steel.mm(gap)+" × "+output.lengthText()+" mm";
             if (menu.value(STANDS)>0) {

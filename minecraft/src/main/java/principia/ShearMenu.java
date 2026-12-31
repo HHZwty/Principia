@@ -14,9 +14,9 @@ import net.minecraft.world.item.ItemStack;
 
 /** No material is held by the screen. A cut commits only after both pieces fit. */
 final class ShearMenu extends AbstractContainerMenu {
-    private static final int GAUGE=0, LO=1, HI=2, SERIAL=3, FULL=4;
+    private static final int GAUGE=0, LO=1, HI=2, SERIAL=3, FULL=4, TAIL=5;
     private static final int SHIFT=18; // 250000 mm maximum; remaining positive VarInt bits identify the preview.
-    private final SimpleContainerData data=new SimpleContainerData(5);
+    private final SimpleContainerData data=new SimpleContainerData(TAIL+1);
     private final Inventory inventory;
     private int slot;
     private ItemStack expected=ItemStack.EMPTY;
@@ -41,11 +41,12 @@ final class ShearMenu extends AbstractContainerMenu {
     private void select(int index,Steel s) {
         slot=index;
         expected=inventory.getItem(index).copyWithCount(1);
+        data.set(TAIL,s.remnant()?1:0);
         data.set(GAUGE,s.gauge()); data.set(LO,s.units()&32767); data.set(HI,s.units()>>>15);
     }
     Steel input() {
         int g=data.get(GAUGE), u=data.get(LO)+(data.get(HI)<<15);
-        return g>=Steel.MIN && g<=Steel.MAX && u>0 && u<=Steel.FULL ? new Steel(g,u) : null;
+        return g>=Steel.MIN && g<=Steel.MAX && u>0 && u<=Steel.FULL ? new Steel(g,u,data.get(TAIL)!=0) : null;
     }
     boolean full() { return data.get(FULL)!=0; }
     int command(int mm) { return (data.get(SERIAL)<<SHIFT) | mm; }

@@ -410,6 +410,7 @@ public final class MillTest {
                     new net.minecraft.world.phys.AABB(at).inflate(3),e -> e.isAlive() && e.getItem().is(item("workpiece")))) {
                 var tag=e.getItem().get(net.minecraft.core.component.DataComponents.CUSTOM_DATA).copyTag().getCompound("principia:workpiece");
                 h.assertTrue(tag.getInt("gauge")==200,"Changed gauge");
+                h.assertTrue(e.getItem().getHoverName().getString().contains("余料")==(tag.getInt("units")==25000),"Wrong rotary origin");
                 if (tag.getInt("units")==75000) cuts+=e.getItem().getCount();
                 if (tag.getInt("units")==25000) tails+=e.getItem().getCount();
             }
@@ -594,6 +595,22 @@ public final class MillTest {
             var e=level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,new net.minecraft.world.phys.AABB(exit).inflate(1),a->a.getItem().is(item("workpiece"))).getFirst();
             h.assertTrue(e.getItem().getHoverName().getString().contains("16.5 mm"),"Lost custom gauge");
             var stack=e.getItem().copy();
+            var remnant=stack.copy();
+            var custom=net.minecraft.core.component.DataComponents.CUSTOM_DATA;
+            net.minecraft.world.item.component.CustomData.update(custom,remnant,tag->
+                    tag.getCompound("principia:workpiece").putBoolean("remnant",true));
+            h.assertTrue(!ItemStack.isSameItemSameComponents(stack,remnant)
+                    && remnant.getHoverName().getString().startsWith("厚钢板余料")
+                    && !stack.getHoverName().getString().contains("余料"),"Lost remnant distinction");
+            var foil=remnant.copy();
+            net.minecraft.world.item.component.CustomData.update(custom,foil,tag->{
+                var piece=tag.getCompound("principia:workpiece");
+                piece.putInt("gauge",1);
+                piece.putInt("units",8);
+            });
+            h.assertTrue(foil.getHoverName().getString().equals("钢箔余料 · 0.1 mm · 8 mm"),"Foil geometry");
+            h.assertTrue(foil.getTooltipLines(Item.TooltipContext.EMPTY,p,net.minecraft.world.item.TooltipFlag.NORMAL)
+                    .stream().anyMatch(line->line.getString().contains("0.628 g")),"Foil mass");
             // Optional two-boot check on the same isolated GameTest world, outside the reset volume.
             String pass=System.getProperty("principia.test.restart", "");
             if (!pass.isEmpty()) {
@@ -611,7 +628,7 @@ public final class MillTest {
                     level.setBlockAndUpdate(buffer,net.minecraft.world.level.block.Block.byItem(item("belt")).defaultBlockState());
                     level.setBlockAndUpdate(buffer.west(),power);
                     var input=level.getCapability(net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK,buffer,Direction.UP);
-                    h.assertTrue(input!=null && input.insertItem(0,stack.copy(),false).isEmpty(),"Restart belt rejected plate");
+                    h.assertTrue(input!=null && input.insertItem(0,remnant.copy(),false).isEmpty(),"Restart belt rejected plate");
                     level.removeBlock(buffer.west(),false);
                     System.out.println("PRINCIPIA RESTART: stored 16.5 mm plate at "+store);
                 } else if (pass.equals("read")) {
@@ -623,8 +640,8 @@ public final class MillTest {
                     p.setItemInHand(InteractionHand.MAIN_HAND,ItemStack.EMPTY);
                     var hit=new BlockHitResult(Vec3.atCenterOf(buffer),Direction.UP,buffer,false);
                     level.getBlockState(buffer).useWithoutItem(level,p,hit);
-                    int slot=p.getInventory().findSlotMatchingItem(stack);
-                    h.assertTrue(slot>=0 && ItemStack.matches(stack,p.getInventory().removeItemNoUpdate(slot)),"Belt lost custom plate on restart");
+                    int slot=p.getInventory().findSlotMatchingItem(remnant);
+                    h.assertTrue(slot>=0 && ItemStack.matches(remnant,p.getInventory().removeItemNoUpdate(slot)),"Belt lost custom plate on restart");
                     p.setItemInHand(InteractionHand.MAIN_HAND,hand);
                     level.removeBlock(buffer,false);
                     e.setItem(box.removeItemNoUpdate(0));
@@ -881,20 +898,35 @@ public final class MillTest {
             h.assertTrue(port.insertItem(0,thin,false).isEmpty(),"Simulation mutated belt");
             h.assertTrue(!port.insertItem(0,thin,false).isEmpty(),"Belt double insert");
         });
+        // The earlier mill fixture can leave drops outside its cleanup box. Track the
+        // injected entity, and compare against the nearby stock before the test starts.
+        var existing=new java.util.HashMap<java.util.UUID,Integer>();
+        var loose=new net.minecraft.world.entity.item.ItemEntity(level,roll.getX()+.5,roll.getY()+1.1,
+                roll.getZ()-1.5,new ItemStack(item("hot_billet")));
+        java.util.function.IntSupplier newBillets=()->level.getEntitiesOfClass(
+                net.minecraft.world.entity.item.ItemEntity.class,new net.minecraft.world.phys.AABB(roll.north(2)).inflate(3),
+                e->e.isAlive() && e.getItem().is(item("hot_billet"))).stream()
+                .mapToInt(e->Math.max(0,e.getItem().getCount()-existing.getOrDefault(e.getUUID(),0))).sum();
         h.runAtTickTime(1082,()->{
             h.assertTrue(observe(h,level,roll.north(),0,8).contains("出口受阻"),"Too-thin input passed");
             use(p,roll.north(),null,false);
             h.assertTrue(p.getInventory().countItem(item("cut_steel_plate_10mm"))==1,"Manual belt recovery");
-            var entity=new net.minecraft.world.entity.item.ItemEntity(level,roll.getX()+.5,roll.getY()+1.1,roll.getZ()-1.5,new ItemStack(item("hot_billet")));
-            entity.setNoPickUpDelay(); entity.setDeltaMovement(Vec3.ZERO); level.addFreshEntity(entity);
+            for (var e:level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                    new net.minecraft.world.phys.AABB(roll.north(2)).inflate(3),e->e.isAlive() && e.getItem().is(item("hot_billet")))) {
+                existing.put(e.getUUID(),e.getItem().getCount());
+                System.out.println("PRINCIPIA BELT: pre-existing "+e.getItem()+" at "+e.position()+" near "+roll.north(2));
+            }
+            loose.setNoPickUpDelay(); loose.setDeltaMovement(Vec3.ZERO);
+            h.assertTrue(level.addFreshEntity(loose) && newBillets.getAsInt()==1,"Expected exactly one loose input");
         });
         h.runAtTickTime(1094,()->{
             h.assertTrue(level.getBlockEntity(roll.north(2)).getUpdateTag(level.registryAccess()).getInt("indicator")!=0,"Loose input not loaded");
-            h.assertTrue(drops(level,roll.north(2),"hot_billet")==0,"Loose billet still present after intake");
+            h.assertTrue(loose.isRemoved() && newBillets.getAsInt()==0,"Loose billet still present after intake: "
+                    +loose.position()+" removed="+loose.isRemoved()+" new="+newBillets.getAsInt());
             h.assertTrue(level.removeBlock(roll.north(2),false),"Failed to remove input belt");
         });
         h.runAtTickTime(1100,()->{
-            int refunded=drops(level,roll.north(2),"hot_billet");
+            int refunded=newBillets.getAsInt();
             if (refunded!=1) h.fail("Belt dismantle at "+roll.north(2)+" refunded "+refunded+
                     ", nearby items: "+level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
                     new net.minecraft.world.phys.AABB(roll).inflate(6)).stream()

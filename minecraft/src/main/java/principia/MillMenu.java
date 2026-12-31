@@ -22,7 +22,7 @@ final class MillMenu extends AbstractContainerMenu {
     static final int GAP=0, PROGRESS=1, RPM=2, STATUS=3, OCCUPIED=4, STOCK=5, GAUGE=6,
             DEMAND=7, CAPACITY=8, MODE=9, REV=10, AUTOMATIC=11, STILL=12, SHARED=13,
             SUPPORT_X=14, SUPPORT_Y=15, SUPPORT_Z=16, FLOW=17, MISSING=18, UNITS_LO=19, UNITS_HI=20,
-            RESERVED=21, RATIO=22, TARGET=23, TARGET_HI=24, STANDS=25, PAIR=26;
+            RESERVED=21, RATIO=22, TARGET=23, TARGET_HI=24, STANDS=25, PAIR=26, REMNANT=27;
     enum Status {
         IDLE("待机"), RUNNING("轧制中"), STALLED("堵转 · 检查过载"), BROKEN("支撑缺失"),
         DRIVE("传动中断"), BLOCKED("出口被挡"), WRONG("检查旋向"), NO_GRIP("无法咬入"),
@@ -33,7 +33,7 @@ final class MillMenu extends AbstractContainerMenu {
         Status(String label) { this.label=label; }
     }
     private Steel selection=Steel.BLANK;
-    private final SimpleContainerData data = new SimpleContainerData(PAIR+1);
+    private final SimpleContainerData data = new SimpleContainerData(REMNANT+1);
     private final BlockPos roll;
     private final Inventory inv;
     private final ServerLevel server;
@@ -63,7 +63,7 @@ final class MillMenu extends AbstractContainerMenu {
         return ItemStack.EMPTY;
     }
     private void choose(boolean next) {
-        var sizes=new java.util.TreeSet<>(java.util.Comparator.comparingInt((Steel s) -> s.gauge()).thenComparingInt(Steel::units));
+        var sizes=new java.util.TreeSet<>(java.util.Comparator.comparingInt((Steel s) -> s.gauge()).thenComparingInt(Steel::units).thenComparing(Steel::remnant));
         for (ItemStack stack:inv.items) {
             Steel s=Steel.read(stack);
             if (s!=null) sizes.add(s);
@@ -131,6 +131,7 @@ final class MillMenu extends AbstractContainerMenu {
         if (!busy) shaft=w.forecast(lane,selection.piece()).orElse(shaft);
         Status status=status(w,original,c,reading,out!=null,diagnosis.missingSupports());
         data.set(GAP,gap); data.set(GAUGE,shown==null ? 0 : shown.gauge());
+        data.set(REMNANT,shown!=null && shown.remnant()?1:0);
         data.set(UNITS_LO,shown==null ? 0 : shown.units()&32767);
         data.set(UNITS_HI,shown==null ? 0 : shown.units()>>>15);
         double progress=reserved ? strip.consumedM()/strip.section().length() : reading.progress();

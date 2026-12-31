@@ -17,7 +17,7 @@ import static principia.FactoryData.*;
 final class CutterMenu extends AbstractContainerMenu {
     static final int NEXT=1, TAKE=2, START=4, STOP=5, MANUAL=6, AUTO=7;
     static final int STATUS=0, BRAKED=1, AUTOMATIC=2, FLOW=3, FEED_RPM=4, KNIFE_RPM=5,
-            STOP_MM=6, PITCH=7, PROGRESS=9, STOCK=10, COUNT=13, INSIDE=14, FULL=17;
+            STOP_MM=6, PITCH=7, PROGRESS=9, STOCK=10, COUNT=13, INSIDE=14, FULL=17, STOCK_TAIL=18, INSIDE_TAIL=19;
     enum Status {
         EMPTY("空仓待料"), WAIT("等待对刀"), CUT("送料中"), BRAKE("制动停机"),
         STRUCTURE("检查上刀轴、轴向及四端支撑"), DRIVE("检查动力与齿轮啮合"), LOCKED("传动锁死"),
@@ -26,7 +26,7 @@ final class CutterMenu extends AbstractContainerMenu {
         final String label;
         Status(String label) { this.label=label; }
     }
-    private final SimpleContainerData data=new SimpleContainerData(18);
+    private final SimpleContainerData data=new SimpleContainerData(INSIDE_TAIL+1);
     private final Inventory inv;
     private final ServerLevel server;
     private final Lane lane;
@@ -73,13 +73,14 @@ final class CutterMenu extends AbstractContainerMenu {
     int number(int key) { return value(key)+(value(key+1)<<15); }
     private void plate(int key,Steel s) {
         data.set(key,s==null ? 0 : s.gauge()); number(key+1,s==null ? 0 : s.units());
+        data.set(key==STOCK ? STOCK_TAIL : INSIDE_TAIL,s!=null && s.remnant()?1:0);
     }
     Steel plate(int key) {
         int g=value(key),u=number(key+1);
-        return g>=Steel.MIN && g<=Steel.MAX && u>0 && u<=Steel.FULL ? new Steel(g,u) : null;
+        return g>=Steel.MIN && g<=Steel.MAX && u>0 && u<=Steel.FULL ? new Steel(g,u,value(key==STOCK ? STOCK_TAIL : INSIDE_TAIL)!=0) : null;
     }
     // Include the displayed stock in the command so a stale click cannot feed the next size.
-    static int feedCommand(Steel s) { return s==null ? -1 : (s.gauge()<<18)|s.units(); }
+    static int feedCommand(Steel s) { return s==null ? -1 : (s.remnant()?1<<26:0)|(s.gauge()<<18)|s.units(); }
     private void choose(int stop,boolean next) {
         var sizes=new java.util.LinkedHashMap<Steel,Integer>();
         for (ItemStack stack:inv.items) {
