@@ -38,6 +38,8 @@ final class MillMenu extends AbstractContainerMenu {
     private final Inventory inv;
     private final ServerLevel server;
     private final Nip original;
+    // A rebuilt roll pair can have identical geometry, even within one server tick.
+    private final java.util.List<net.minecraft.world.level.block.entity.BlockEntity> segments=new java.util.ArrayList<>();
 
     static void open(ServerLevel level, BlockPos p, Player player, net.minecraft.world.phys.Vec3 hit) {
         if (!player.isCreative()) { MillTool.say(player,"试玩面板仅限创造模式。"); return; }
@@ -53,7 +55,12 @@ final class MillMenu extends AbstractContainerMenu {
         super(Principia.MILL_MENU.get(),id);
         inv=inventory; server=level; roll=p; original=nip;
         addDataSlots(data);
-        if (level != null) update(of(level).at(p));
+        if (level != null) {
+            for (var assembly:java.util.List.of(nip.a(),nip.b()))
+                for (int i=0;i<assembly.length();i++)
+                    segments.add(level.getBlockEntity(block(assembly.start().offset(assembly.axis(),i))));
+            update(of(level).at(p));
+        }
     }
     int value(int key) { return data.get(key); }
     Status status() { return Status.values()[value(STATUS)]; }
@@ -154,6 +161,8 @@ final class MillMenu extends AbstractContainerMenu {
         if (player != inv.player || !player.isCreative() || player.level() != server || !server.hasChunkAt(roll)
                 || player.distanceToSqr(roll.getX()+.5,roll.getY()+.5,roll.getZ()+.5)>64
                 || !server.getBlockState(roll).is(ComponentType.ROLL.block.get())) return false;
+        for (var segment:segments)
+            if (segment==null || segment.isRemoved() || server.getBlockEntity(segment.getBlockPos())!=segment) return false;
         Workshop w=of(server).at(roll);
         w.commit();
         return w.nips().contains(original) && MillTool.touches(original,roll);
@@ -174,7 +183,7 @@ final class MillMenu extends AbstractContainerMenu {
             int g=id==THIN ? 100 : id==NORMAL ? 200 : id>=SET ? id-SET : current+STEPS[id-STEP];
             if (busy || g<Steel.MIN || g>Steel.MAX || !w.setGapM(lane,g/10000.0)) return false;
         } else switch (id) {
-            case TAKE -> { if (w.reserved(lane)) return false; MillOutput.take(server,w,original,player); }
+            case TAKE -> { if (w.reserved(lane) || !MillOutput.take(server,w,original,player)) return false; }
             case FEED -> {
                 ItemStack stack=stock(selection);
                 if (stack.isEmpty() || !MillTool.feed(server,player,w,original,stack)) return false;

@@ -130,6 +130,7 @@ final class CutterMenu extends AbstractContainerMenu {
         data.set(STOP_MM,stop);
         number(PITCH,stop==0 ? Math.clamp(Math.round(w.rotaryShear(lane).pitchMm()*10),0,1073741823) : stop*10);
         data.set(PROGRESS,(int)Math.round(r.progress()*1000));
+        if (r.piece().isEmpty()) data.set(FULL,0);
         plate(INSIDE,r.piece().map(Steel::from).orElse(null));
         choose(stop,false);
     }
@@ -155,8 +156,11 @@ final class CutterMenu extends AbstractContainerMenu {
             case NEXT -> choose(w.cutLengthMm(lane),true);
             case TAKE -> {
                 if (w.batchDirection(lane)==0) return false;
-                MillOutput.take(server,w,lane,null,player);
-                if (w.batchDirection(lane)!=0) data.set(FULL,1);
+                if (!MillOutput.take(server,w,lane,null,player)) {
+                    data.set(FULL,1);
+                    broadcastChanges();
+                    return false;
+                }
             }
             case START,STOP -> factory.stop(p,id==STOP);
             case AUTO,MANUAL -> factory.automatic(p,id==AUTO);

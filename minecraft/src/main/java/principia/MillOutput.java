@@ -51,24 +51,24 @@ final class MillOutput {
         }
     }
 
-    static void take(ServerLevel level, Workshop w, Nip nip, Player player) {
-        take(level,w,Lane.of(nip),nip,player);
+    static boolean take(ServerLevel level, Workshop w, Nip nip, Player player) {
+        return take(level,w,Lane.of(nip),nip,player);
     }
-    static void take(ServerLevel level, Workshop w, Lane lane, Nip nip, Player player) {
+    static boolean take(ServerLevel level, Workshop w, Lane lane, Nip nip, Player player) {
         if (w.reserved(lane)) {
             MillTool.say(player,"同一张带材，请在上游轧机 %s 取回。",block(w.strip(lane).orElseThrow().owner().pos()).toShortString());
-            return;
+            return false;
         }
         var piece = w.read(lane).orElseThrow().piece();
         var out = nip==null ? null : of(level).control(nip).pending(w,nip);
-        if (piece.isEmpty() && out == null) { MillTool.say(player,"工位是空的，成品会从出口自动掉出。"); return; }
+        if (piece.isEmpty() && out == null) { MillTool.say(player,"工位是空的，成品会从出口自动掉出。"); return false; }
         ItemStack one=Steel.stack(piece.isPresent() ? piece.get() : out.piece());
-        if (one.isEmpty()) { MillTool.say(player,"无法识别工件，已保留原件。"); return; }
+        if (one.isEmpty()) { MillTool.say(player,"无法识别工件，已保留原件。"); return false; }
         var inv = player.getInventory();
         int slot = inv.getSlotWithRemainingSpace(one);
         if (slot < 0) slot = inv.getFreeSlot();
-        if (slot < 0) { MillTool.say(player,"背包已满，工件仍在机器里。请先腾出一格。"); return; }
-        if (piece.isPresent() ? w.extract(lane).isEmpty() : w.reclaim(out).isEmpty()) return;
+        if (slot < 0) { MillTool.say(player,"背包已满，工件仍在机器里。请先腾出一格。"); return false; }
+        if (piece.isPresent() ? w.extract(lane).isEmpty() : w.reclaim(out).isEmpty()) return false;
         if (inv.getItem(slot).isEmpty()) inv.setItem(slot,one);
         else inv.getItem(slot).grow(1);
         inv.setChanged();
@@ -84,5 +84,6 @@ final class MillOutput {
         var message=net.minecraft.network.chat.Component.literal("已取回 ").append(one.getHoverName());
         if (paused) message.append(" · 已关闭自动送料");
         player.displayClientMessage(message,true);
+        return true;
     }
 }

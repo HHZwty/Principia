@@ -420,7 +420,7 @@ public final class MillTest {
         });
     }
 
-    @GameTest(template="empty",templateNamespace="principia_test",timeoutTicks=230)
+    @GameTest(template="empty",templateNamespace="principia_test",timeoutTicks=380)
     public static void shear(GameTestHelper h) {
         var level=h.getLevel();
         var p=h.makeMockServerPlayerInLevel();
@@ -448,7 +448,39 @@ public final class MillTest {
         });
         h.runAtTickTime(165,()->{
             h.assertTrue(drops(level,at,"cut_steel_plate_20mm")==2 && drops(level,at,"workpiece")==1,"Shear delivery");
-            System.out.println("PRINCIPIA SHEAR: 2 standard plates and 1 offcut passed");
+            for (var e:level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                    new net.minecraft.world.phys.AABB(at).inflate(3),e->e.getItem().is(item("cut_steel_plate_20mm"))
+                            || e.getItem().is(item("workpiece")))) e.discard();
+            level.setBlockAndUpdate(at.below(),Blocks.STONE.defaultBlockState());
+            use(p,at,"steel_plate_20mm",false);
+            h.assertTrue(p.getMainHandItem().isEmpty(),"Second shear feed rejected");
+        });
+        var second=h.makeMockServerPlayerInLevel();
+        second.setGameMode(GameType.CREATIVE);
+        second.setPos(at.getX()+3.5,at.getY(),at.getZ()+.5);
+        h.runAtTickTime(290,()->{
+            h.assertTrue(drops(level,at,"cut_steel_plate_20mm")==1,"Expected only first cut before dismantle");
+            use(p,at,null,false);
+            use(second,at,null,false);
+            var panel=p.containerMenu;
+            var other=second.containerMenu;
+            h.assertTrue(panel!=p.inventoryMenu && other!=second.inventoryMenu,"Missing shear panels");
+            for (int i=0;i<36;i++) p.getInventory().setItem(i,new ItemStack(Blocks.STONE,64));
+            h.assertTrue(!panel.clickMenuButton(p,2),"Full inventory accepted shear refund");
+            h.assertTrue(level.removeBlock(at,false),"Failed to dismantle shear");
+            h.assertTrue(!other.clickMenuButton(second,2) && !panel.stillValid(p),"Old shear panel active");
+        });
+        h.runAtTickTime(305,()->{
+            var refunds=level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                    new net.minecraft.world.phys.AABB(at).inflate(3),e->e.isAlive() && e.getItem().is(item("long_steel_plate")));
+            h.assertTrue(refunds.size()==1 && refunds.getFirst().getItem().getCount()==1
+                    && drops(level,at,"cut_steel_plate_20mm")==1 && drops(level,at,"workpiece")==0
+                    && second.getInventory().countItem(item("long_steel_plate"))==0,"Duplicate or missing shear recovery");
+            var tag=refunds.getFirst().getItem().get(net.minecraft.core.component.DataComponents.CUSTOM_DATA)
+                    .copyTag().getCompound("principia:workpiece");
+            h.assertTrue(tag.getInt("gauge")==200 && tag.getInt("units")==150000 && tag.getBoolean("remnant"),
+                    "Expected one intact 750 mm remnant");
+            System.out.println("PRINCIPIA SHEAR: unblock 500+500+250 and shared dismantle 500+750 passed");
             h.succeed();
         });
     }
@@ -1156,12 +1188,23 @@ public final class MillTest {
         });
     }
 
+    @GameTest(template="empty",templateNamespace="principia_test",timeoutTicks=270)
+    public static void sharedRecovery(GameTestHelper h) {
+        multiLine(h,true);
+    }
+
     @GameTest(template="empty",templateNamespace="principia_test",timeoutTicks=520)
     public static void multiStandStrip(GameTestHelper h) {
+        multiLine(h,false);
+    }
+
+    private static void multiLine(GameTestHelper h,boolean recover) {
         var level=h.getLevel();
         var p=h.makeMockServerPlayerInLevel();
         p.setGameMode(GameType.CREATIVE);
-        String pass=System.getProperty("principia.test.restart", "");
+        var operator=h.makeMockServerPlayerInLevel();
+        operator.setGameMode(GameType.CREATIVE);
+        String pass=recover ? "" : System.getProperty("principia.test.restart", "");
         var site=pass.isEmpty() ? h.absolutePos(new BlockPos(7,4,7)) :
                 new BlockPos(Integer.getInteger("principia.test.x",8)-64,52,Integer.getInteger("principia.test.z",8));
         var cp=new ChunkPos(site);
@@ -1191,10 +1234,10 @@ public final class MillTest {
             h.runAtTickTime(80,()->{
                 String a=observe(h,level,root,0,8);
                 h.assertTrue(a.contains("48%") && a.contains("1.000 → 1.667"),"First span mismatch: "+a);
-                p.setPos(box.getX()+.5,box.getY(),box.getZ()+2.5);
-                use(p,middle.east(2),null,false);
-                adjust(p,p.containerMenu.containerId,0,5.0/3);
-                p.closeContainer();
+                operator.setPos(box.getX()+.5,box.getY(),box.getZ()+2.5);
+                use(operator,middle.east(2),null,false);
+                adjust(operator,operator.containerMenu.containerId,0,5.0/3);
+                operator.closeContainer();
             });
         }
         h.runAtTickTime(184,()->{
@@ -1206,11 +1249,11 @@ public final class MillTest {
             }
             for (var q:new BlockPos[]{root.south(),last.north()})
                 h.assertTrue(observe(h,level,q,0,8).contains("连轧占用"),"Unreserved conveyor at "+q);
-            p.setPos(box.getX()+.5,box.getY(),box.getZ()+2.5);
+            operator.setPos(box.getX()+.5,box.getY(),box.getZ()+2.5);
             for (var q:new BlockPos[]{middle,last}) {
-                use(p,q,null,false);
-                h.assertTrue(!p.containerMenu.clickMenuButton(p,2) && !p.containerMenu.clickMenuButton(p,1005),"Reserved stand edited");
-                p.closeContainer();
+                use(operator,q,null,false);
+                h.assertTrue(!operator.containerMenu.clickMenuButton(operator,2) && !operator.containerMenu.clickMenuButton(operator,1005),"Reserved stand edited");
+                operator.closeContainer();
             }
             if (!pass.isEmpty()) System.out.println("PRINCIPIA RESTART: three stands at 88%, both belts reserved "+pass);
             if (pass.equals("write")) {
@@ -1218,12 +1261,45 @@ public final class MillTest {
                 h.succeed();
                 return;
             }
-            use(p,box,null,false);
-            adjust(p,p.containerMenu.containerId,0,2);
-            p.closeContainer();
+            if (recover) {
+                operator.setPos(root.getX()+.5,root.getY(),root.getZ()+1.5);
+                use(p,root,null,false);
+                use(operator,root,null,false);
+                var first=p.containerMenu;
+                var second=operator.containerMenu;
+                h.assertTrue(first!=p.inventoryMenu && second!=operator.inventoryMenu && first!=second,"Missing shared panels");
+                for (int i=0;i<36;i++) p.getInventory().setItem(i,new ItemStack(Blocks.STONE,64));
+                boolean full=first.clickMenuButton(p,2);
+                h.assertTrue(observe(h,level,last.north(),0,8).contains("连轧占用"),"Full inventory released the strip");
+                p.getInventory().setItem(1,ItemStack.EMPTY);
+                boolean won=second.clickMenuButton(operator,2);
+                boolean duplicate=first.clickMenuButton(p,2);
+                h.assertTrue(won && operator.getInventory().countItem(item("steel_plate_10mm"))==1
+                        && p.getInventory().countItem(item("steel_plate_10mm"))==0,"Wrong recovered owner or count");
+                for (var q:new BlockPos[]{root.south(),last.north()})
+                    h.assertTrue(!observe(h,level,q,0,8).contains("连轧占用"),"Reservation leaked at "+q);
+                var upper=level.getBlockState(root.above());
+                level.removeBlock(root.above(),false);
+                level.setBlockAndUpdate(root.above(),upper);
+                boolean stale=first.stillValid(p) || second.stillValid(operator) || first.clickMenuButton(p,1005);
+                h.assertTrue(!full && !duplicate && !stale,"Unexpected success: full="+full+" duplicate="+duplicate+" stale="+stale);
+                return;
+            }
+            use(operator,box,null,false);
+            adjust(operator,operator.containerMenu.containerId,0,2);
+            operator.closeContainer();
             p.setPos(root.getX()+.5,root.getY(),root.getZ()-3.5);
         });
         if (pass.equals("write")) return;
+        if (recover) {
+            h.runAtTickTime(230,()->{
+                h.assertTrue(drops(level,middle,"steel_plate_10mm")==0 && drops(level,middle,"workpiece")==0
+                        && operator.getInventory().countItem(item("steel_plate_10mm"))==1,"Delayed duplicate after recovery");
+                System.out.println("PRINCIPIA SHARED: full inventory, competing take, belt release and stale menus passed");
+                h.succeed();
+            });
+            return;
+        }
         h.runAtTickTime(430,()->{
             var results=level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
                     new net.minecraft.world.phys.AABB(last.south()).inflate(3),e->e.isAlive() && e.getItem().is(item("workpiece")));
