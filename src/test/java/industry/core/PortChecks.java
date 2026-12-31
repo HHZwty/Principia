@@ -130,7 +130,59 @@ final class PortChecks {
         check(again.size()==1 && again.get(0).location().equals(ENTRY.next(1)), "route not restored");
     }
 
+    private static void variableDrive() throws IOException {
+        double ratio=4.0/3;
+        check(Cvt.parse("4 / 3")==ratio && Cvt.parse(".5")==.5,"fractional target");
+        for (String bad:new String[]{"NaN","1/0","1/2/3","2.001",".49","1e0","/"})
+            check(Double.isNaN(Cvt.parse(bad)),"invalid CVT edit");
+        Pos box=ROOT.offset(X,1), wheel=ROOT.offset(X,2);
+        Workshop w=new Workshop();
+        w.place(ROOT,Part.motor(X,3,1000)); w.place(box,Part.cvt(X,true)); w.place(wheel,Part.flywheel(X,30));
+        check(w.setCvtTarget(box,ratio),"set CVT");
+        w.tickInterlocked();
+        check(w.partsView().get(box).cvt().ratio()==1.025,"ramp");
+        w.lockCvt(box,true);
+        w=Workshop.restore(w.snapshot());
+        check(!w.setCvtTarget(box,2),"saved lock");
+        var in=w.watchSpeed(box,ROOT,1);
+        var out=w.watchSpeed(box,wheel,1);
+        for(int i=0;i<13;i++) w.tickInterlocked();
+        check(Math.abs(in.latest().orElseThrow().radiansPerSecond()-w.speed(ROOT))<1e-12
+                && Math.abs(out.latest().orElseThrow().radiansPerSecond()-w.speed(wheel))<1e-12,"per-end tachometers");
+        check(w.partsView().get(box).cvt().ratio()==ratio && Math.abs(w.speed(wheel)/w.speed(ROOT)-ratio)<1e-12,"exact ratio");
+        check(Math.abs(w.observe(wheel).orElseThrow().shaft().signedStartingTorque()-750)<1e-8,"torque conversion");
+        w.remove(ROOT); w.lockCvt(box,false); w.setCvtTarget(box,2);
+        double energy=w.observe(wheel).orElseThrow().energyJ();
+        check(energy>0,"spinning");
+        for(int i=0;i<300;i++) {
+            if(i%60==0) w.setCvtTarget(box,i%120==0 ? .5 : 2);
+            double phase=w.angle(wheel);
+            w.tick();
+            double next=w.observe(wheel).orElseThrow().energyJ();
+            check(next<=energy+1e-9 && w.angle(wheel)>=phase,"passive shift energy and phase");
+            energy=next;
+        }
+        w.setCvtTarget(box,2); w.tickInterlocked();
+        check(w.partsView().get(box).cvt().ratio()==.5,"unpowered hold");
+        w.place(ROOT,Part.motor(X,3,1000)); w.tickInterlocked();
+        check(w.partsView().get(box).cvt().ratio()==.525,"resume");
+        w.place(box,Part.cvt(X,false)); w.setCvtTarget(box,2);
+        for(int i=0;i<40;i++) w.tickInterlocked();
+        check(Math.abs(w.speed(wheel)/w.speed(ROOT)-.5)<1e-12,"backdrive");
+        // Gear bypass forces 1:1 between the two ends.
+        for(Pos p:new Pos[]{ROOT,wheel}) {
+            w.place(p,Part.gear(X,40)); w.place(p.offset(Z,1),Part.gear(X,40));
+        }
+        w.place(box.offset(Z,1),Part.shaft(X)); w.place(ROOT.offset(X,-1),Part.motor(X,3,1000));
+        w.tickInterlocked(); check(w.locked(box),"ratio conflict");
+        w.setCvtTarget(box,1);
+        for(int i=0;i<40;i++) w.tickInterlocked();
+        check(!w.locked(box) && w.speed(box)>0,"restore compatible ratio");
+    }
+
     static void run() throws IOException {
+        variableDrive();
+        System.out.println("PASS CVT ramp, readback, torque, energy, backdrive and loop recovery");
         geometry();
         pulleyTrain();
         ports();

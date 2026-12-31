@@ -330,14 +330,14 @@ public final class MillTest {
         });
     }
 
-    @GameTest(template="empty",templateNamespace="principia_test",timeoutTicks=850)
+    @GameTest(template="empty",templateNamespace="principia_test",timeoutTicks=1150)
     public static void rotary(GameTestHelper h) {
         ServerLevel level=h.getLevel();
         var p=h.makeMockServerPlayerInLevel();
         p.setGameMode(GameType.CREATIVE);
         BlockPos site=h.absolutePos(new BlockPos(7,3,7));
         var chunk=new ChunkPos(site);
-        BlockPos at=new BlockPos(Math.clamp(site.getX(),chunk.getMinBlockX()+3,chunk.getMaxBlockX()-1),
+        BlockPos at=new BlockPos(Math.clamp(site.getX(),chunk.getMinBlockX()+4,chunk.getMaxBlockX()-1),
                 site.getY(),Math.clamp(site.getZ(),chunk.getMinBlockZ()+1,chunk.getMaxBlockZ()-2));
         p.setPos(at.getX()+.5,at.getY(),at.getZ()-3.5);
         for(int x=-3;x<=1;x++) for(int z=-1;z<=2;z++)
@@ -387,7 +387,34 @@ public final class MillTest {
         });
         h.runAtTickTime(760,()->{
             h.assertTrue(speed(level,at)==0 && drops(level,at,"steel_plate_20mm")==1,"Missing brake or wrong refund");
-            System.out.println("PRINCIPIA ROTARY: 500 -> 250 mm, obstruction, volume and refund passed");
+            // Move the gear pair one block west. Only the upper branch gets a CVT.
+            for (var e:level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                    new net.minecraft.world.phys.AABB(at).inflate(4))) e.discard();
+            String[] row={"motor","gear_40","shaft"};
+            for (int i=0;i<3;i++) level.setBlockAndUpdate(at.west(4-i),
+                    net.minecraft.world.level.block.Block.byItem(item(row[i])).defaultBlockState());
+            level.setBlockAndUpdate(at.above(),net.minecraft.world.level.block.Block.byItem(item("knife_rotor")).defaultBlockState());
+            level.setBlockAndUpdate(at.above().west(3),net.minecraft.world.level.block.Block.byItem(item("gear_40")).defaultBlockState());
+            level.setBlockAndUpdate(at.above().west(2),net.minecraft.world.level.block.Block.byItem(item("cvt")).defaultBlockState());
+            use(p,at.above().west(2),null,false);
+            adjust(p,p.containerMenu.containerId,0,4.0/3);
+        });
+        h.runAtTickTime(785,()->{
+            h.assertTrue(observe(h,level,at,0,8).contains("375.0 mm"),"Wrong pitch on CVT knife branch");
+            use(p,at,"steel_plate_20mm",false);
+            h.assertTrue(p.getMainHandItem().isEmpty(),"CVT shear rejected plate");
+        });
+        h.runAtTickTime(1080,()->{
+            int cuts=0,tails=0;
+            for (var e:level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                    new net.minecraft.world.phys.AABB(at).inflate(3),e -> e.isAlive() && e.getItem().is(item("workpiece")))) {
+                var tag=e.getItem().get(net.minecraft.core.component.DataComponents.CUSTOM_DATA).copyTag().getCompound("principia:workpiece");
+                h.assertTrue(tag.getInt("gauge")==200,"Changed gauge");
+                if (tag.getInt("units")==75000) cuts+=e.getItem().getCount();
+                if (tag.getInt("units")==25000) tails+=e.getItem().getCount();
+            }
+            h.assertTrue(cuts==3 && tails==1 && drops(level,at,"workpiece")==4,"Expected 3 x 375 mm plus 125 mm tail: "+cuts+"/"+tails);
+            System.out.println("PRINCIPIA ROTARY: 500 -> 250 -> CVT 375 mm, obstruction, volume and refund passed");
             h.succeed();
         });
     }
@@ -920,6 +947,103 @@ public final class MillTest {
             }
             h.assertTrue(p.getInventory().countItem(item("steel_plate_20mm"))==3,"Cross recovery count");
             System.out.println("PRINCIPIA CROSS: four loaded gaps, one open corner and three manual recoveries passed");
+            h.succeed();
+        });
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void adjust(Player player,int id,int action,double ratio) {
+        var buf=new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+        try {
+            var type=Class.forName("principia.CvtMenu$Command");
+            var create=type.getDeclaredConstructor(int.class,int.class,double.class);
+            var field=type.getDeclaredField("CODEC");
+            var handle=type.getDeclaredMethod("handle",Player.class);
+            create.setAccessible(true); field.setAccessible(true); handle.setAccessible(true);
+            var codec=(net.minecraft.network.codec.StreamCodec<net.minecraft.network.FriendlyByteBuf,Object>)field.get(null);
+            codec.encode(buf,create.newInstance(id,action,ratio));
+            handle.invoke(codec.decode(buf),player);
+        } catch(ReflectiveOperationException ex) { throw new IllegalStateException(ex); }
+        finally { buf.release(); }
+    }
+
+    @GameTest(template="empty",templateNamespace="principia_test",timeoutTicks=140)
+    public static void variableDrive(GameTestHelper h) {
+        var level=h.getLevel();
+        var p=h.makeMockServerPlayerInLevel();
+        p.setGameMode(GameType.CREATIVE);
+        String pass=System.getProperty("principia.test.restart", "");
+        var site=h.absolutePos(new BlockPos(7,4,7));
+        var cp=new ChunkPos(site);
+        var box=new BlockPos(Math.clamp(site.getX(),cp.getMinBlockX()+1,cp.getMaxBlockX()-1),site.getY(),site.getZ());
+        p.setPos(box.getX()+.5,box.getY(),box.getZ()-3.5);
+        level.setBlockAndUpdate(box.below(),Blocks.STONE.defaultBlockState());
+        level.setBlockAndUpdate(box.east(),Blocks.STONE.defaultBlockState());
+        use(p,box.below(),"cvt_plan",false);
+        h.assertTrue(level.isEmptyBlock(box.west()),"Partial CVT bench");
+        level.removeBlock(box.east(),false);
+        use(p,box.below(),"cvt_plan",false);
+        h.runAtTickTime(8,()->{
+            use(p,box,null,false);
+            var panel=p.containerMenu;
+            h.assertTrue(panel.getClass().getSimpleName().equals("CvtMenu") && panel.stillValid(p),"Missing CVT menu");
+            adjust(p,panel.containerId+1,0,2);
+            adjust(p,panel.containerId,0,Double.NaN);
+            adjust(p,panel.containerId,0,2.001);
+            h.assertTrue(observe(h,level,box,0,3).contains("1.0000× → 1.0000×"),"Invalid command accepted");
+            adjust(p,panel.containerId,0,4.0/3);
+            adjust(p,panel.containerId,1,0);
+            adjust(p,panel.containerId,0,.5);
+        });
+        h.runAtTickTime(14,()->{
+            double ratio=shaftSpeed(level,box.east())/shaftSpeed(level,box.west());
+            h.assertTrue(ratio>1 && ratio<4.0/3,"Expected live shift: "+ratio);
+        });
+        h.runAtTickTime(32,()->{
+            double ratio=shaftSpeed(level,box.east())/shaftSpeed(level,box.west());
+            h.assertTrue(Math.abs(ratio-4.0/3)<1e-12 && observe(h,level,box,0,3).contains("目标已锁"),"Exact locked ratio: "+ratio);
+            adjust(p,p.containerMenu.containerId,2,0);
+            level.removeBlock(box.west(),false);
+            adjust(p,p.containerMenu.containerId,0,.5);
+        });
+        h.runAtTickTime(40,()->{
+            h.assertTrue(shaftSpeed(level,box.east())==0 && observe(h,level,box,0,3).contains("1.3333× → 0.5000×"),"No power hold");
+            level.setBlockAndUpdate(box.west(),net.minecraft.world.level.block.Block.byItem(item("motor")).defaultBlockState());
+        });
+        h.runAtTickTime(82,()->{
+            h.assertTrue(Math.abs(shaftSpeed(level,box.east())/shaftSpeed(level,box.west())-.5)<1e-12,"No power recovery");
+            var menu=p.containerMenu;
+            level.removeBlock(box,false);
+            level.setBlockAndUpdate(box,net.minecraft.world.level.block.Block.byItem(item("cvt")).defaultBlockState());
+            h.assertTrue(!menu.stillValid(p),"Replaced box retained old menu");
+            adjust(p,menu.containerId,0,2);
+        });
+        var store=new BlockPos(Integer.getInteger("principia.test.x",8),42,Integer.getInteger("principia.test.z",8));
+        h.runAtTickTime(87,()->{
+            h.assertTrue(observe(h,level,box,0,3).contains("1.0000× → 1.0000×"),"Replacement retained old command");
+            if (pass.isEmpty()) return;
+            // This fixture is outside the test arena. Hold a ticket during the ramp.
+            level.setChunkForced(store.getX()>>4,store.getZ()>>4,true);
+            level.getChunkAt(store);
+            p.setPos(store.getX()+.5,store.getY(),store.getZ()-3.5);
+            if (pass.equals("write")) {
+                for (int i=-1;i<=1;i++) h.assertTrue(level.isEmptyBlock(store.east(i)),"Occupied CVT fixture");
+                use(p,store.below(),"cvt_plan",false);
+                use(p,store,null,false);
+                adjust(p,p.containerMenu.containerId,0,4.0/3);
+                adjust(p,p.containerMenu.containerId,1,0);
+            }
+        });
+        h.runAtTickTime(115,()->{
+            if (!pass.isEmpty()) {
+                level.getChunkAt(store);
+                level.setChunkForced(store.getX()>>4,store.getZ()>>4,false);
+                double ratio=shaftSpeed(level,store.east())/shaftSpeed(level,store.west());
+                h.assertTrue(Math.abs(ratio-4.0/3)<1e-12 && observe(h,level,store,0,3).contains("目标已锁"),"CVT restart "+pass+" ratio "+ratio);
+                if (pass.equals("read")) for (int i=-1;i<=1;i++) level.removeBlock(store.east(i),false);
+                System.out.println("PRINCIPIA RESTART: CVT locked 4/3 "+pass);
+            }
+            System.out.println("PRINCIPIA CVT: command codec, ramp, lock, power loss, resume and replacement passed");
             h.succeed();
         });
     }

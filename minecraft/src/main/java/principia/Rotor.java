@@ -19,7 +19,7 @@ final class Rotor extends BlockEntity {
     @Override public void onLoad() {
         super.onLoad();
         if (level instanceof ServerLevel server && getBlockState().getBlock() instanceof MachineBlock b)
-            FactoryData.of(server).place(worldPosition,b.part(getBlockState()));
+            FactoryData.of(server).loaded(worldPosition,b.part(getBlockState()));
     }
     void publish(double phase, double omega, int next) {
         long now = level.getGameTime();

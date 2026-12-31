@@ -56,6 +56,7 @@ public final class Workshop {
 
     private static final double DT = 1.0 / 20;
     private final ProductCatalog catalog;
+    private final Set<Pos> shifting = new HashSet<>();
     private final TreeMap<Pos, Part> parts = new TreeMap<>();
     private final Map<Pos, Double> torques = new LinkedHashMap<>();
     private final List<Output> outputs = new ArrayList<>();
@@ -257,9 +258,11 @@ public final class Workshop {
             Part part = entry.getValue();
             Part old = part == null ? parts.remove(pos) : parts.put(pos,part);
             if (Objects.equals(old,part)) continue;
+            if (part!=null && part.cvt()!=null) trackShift(pos,part.cvt());
+            else if (old!=null && old.cvt()!=null) shifting.remove(pos);
             if ((old == null && isolatedFrame(pos,part)) || (part == null && isolatedFrame(pos,old))) continue;
             if (old != null && !(part != null && old.kind()==part.kind()
-                    && (old.kind()==Kind.MOTOR || old.kind()==Kind.PULLEY && old.radius()==part.radius())
+                    && (old.kind()==Kind.MOTOR || old.kind()==Kind.CVT || old.kind()==Kind.PULLEY && old.radius()==part.radius())
                     && old.axis()==part.axis() && old.inertia()==part.inertia())) replaced.add(pos);
             changed.add(pos);
             geometry |= affectsGeometry(old) || affectsGeometry(part);
@@ -272,6 +275,42 @@ public final class Workshop {
         for (Tachometer probe : instruments)
             probe.bind(parts.get(probe.source()), replaced.contains(probe.source()));
         replaced.clear();
+    }
+
+    private void trackShift(Pos p,Cvt box) {
+        if (box.ratio()!=box.target()) shifting.add(p);
+        else shifting.remove(p);
+    }
+
+    public boolean setCvtTarget(Pos p,double target) {
+        commit();
+        Part part=parts.get(p);
+        if (part==null || part.cvt()==null || part.cvt().locked() || !Cvt.valid(target)) return false;
+        Cvt old=part.cvt(), box=new Cvt(old.positiveOutput(),old.ratio(),target,false);
+        parts.put(p,part.withCvt(box));
+        trackShift(p,box);
+        return true;
+    }
+
+    public boolean lockCvt(Pos p,boolean locked) {
+        commit();
+        Part part=parts.get(p);
+        if (part==null || part.cvt()==null) return false;
+        Cvt b=part.cvt();
+        parts.put(p,part.withCvt(new Cvt(b.positiveOutput(),b.ratio(),b.target(),locked)));
+        return true;
+    }
+
+    // Reproject all changing constraints together, before applying this tick's brakes.
+    private void prepareDrive(boolean interlocked) {
+        commit();
+        if (shifting.isEmpty()) return;
+        for (Pos p:shifting) {
+            if (interlocked && !drive.powered(p) && !drive.locked(p)) continue;
+            Part part=parts.get(p);
+            place(p,part.withCvt(part.cvt().advance()));
+        }
+        commit();
     }
 
     private void rebuildStations() {
@@ -493,7 +532,7 @@ public final class Workshop {
         boolean allow(Lane source,Lane outlet,Lane receiver,int direction,Workpiece piece);
     }
     public void tickInterlocked(Set<Lane> stopped, Set<Lane> reversed, Transfer transfer) {
-        commit();
+        prepareDrive(true);
         for (Lane lane : stopped) {
             Station s=stations.get(lane);
             if (s==null || s.nip!=null) continue;
@@ -572,9 +611,8 @@ public final class Workshop {
         long loadNs, driveNs, transportNs;
     }
 
-    void tick(Timings timing) { tick(timing,null,false); }
+    void tick(Timings timing) { prepareDrive(false); tick(timing,null,false); }
     private void tick(Timings timing,Transfer transfer,boolean safety) {
-        commit();
         long start = timing == null ? 0 : System.nanoTime();
         torques.clear();
         for (Station station : stations.values()) {

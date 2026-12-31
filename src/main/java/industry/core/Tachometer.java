@@ -16,6 +16,7 @@ public final class Tachometer implements IndustrialModule {
     private final int facing;
     private Connection.Sampling binding;
     private Sample latest;
+    private double factor=1;
 
     Tachometer(Pos source, Pos receiver, int periodTicks) {
         this.source = Objects.requireNonNull(source);
@@ -39,6 +40,9 @@ public final class Tachometer implements IndustrialModule {
                 Connection.between(source, part, receiver, this, Port.Domain.SIGNAL).orElse(null);
         Connection.Sampling next = link instanceof Connection.Sampling s ? s : null;
         if (changed || !Objects.equals(binding, next)) latest = null;
+        // Facing points from receiver to source; the source port is on the opposite face.
+        Cvt cvt=part==null ? null : part.cvt();
+        factor=cvt!=null && (facing<0)==cvt.positiveOutput() ? cvt.ratio() : 1;
         binding = next;
     }
 
@@ -54,7 +58,7 @@ public final class Tachometer implements IndustrialModule {
 
     void update(long tick, DriveNetwork drive) {
         if (binding != null && (latest == null || tick - latest.tick() >= binding.periodTicks()))
-            latest = new Sample(tick, drive.speed(source));
+            latest = new Sample(tick, drive.speed(source)*factor);
     }
 
     public boolean connected() { return binding != null; }

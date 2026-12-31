@@ -151,7 +151,26 @@ for y in (2,6,10,14): d.line((2,y,13,y),'#344351')
 d.rectangle((2,7,13,8),'#a77244'); d.line((5,7,10,7),'#f1c570')
 png('block/drive_strap',im)
 
-names={'mill_plan':('试验轧机搭建图','Rolling Mill Plan'),'wrench':('观察扳手','Inspection Wrench'),
+# Local +Y: cyan output. Yellow collar: input.
+box([6,0,6],[10,16,10],'steel')
+box([1,3,1],[15,13,15],'slate')
+for lo,hi,metal in [(1,3,'brass'),(13,15,'signal')]:
+    cylinder(4.4,lo,hi,metal)
+    a=3.2 if lo==1 else 11.8
+    box([.7,a,.7],[15.3,a+1,15.3],metal)
+for x in (1.4,12.6):
+    for z in (1.4,12.6): box([x,2.7,z],[x+2,13.3,z+2],'iron')
+for k in range(4):
+    a=5+k*1.55
+    for reverse in (False,True):
+        start=14.9 if reverse else .45
+        box([4+k*.7,a,start],[12-k*.7,a+.8,start+.65],'steel')
+        box([start,a,4+k*.7],[start+.65,a+.8,12-k*.7],'steel')
+finish('cvt')
+
+names={'cvt':('无级变速箱','Continuously Variable Transmission'),
+ 'cvt_plan':('无级变速试车台搭建图','CVT Test Bench Plan'),
+ 'mill_plan':('试验轧机搭建图','Rolling Mill Plan'),'wrench':('观察扳手','Inspection Wrench'),
  'engineer_goggles':('工程师护目镜',"Engineer's Goggles"),
  'identification_module':('基础识别模块','Identification Module'),
  'kinematics_module':('运动学模块','Kinematics Module'),
@@ -185,6 +204,11 @@ for name in names:
             if name in ('belt','mechanical_shear'): transform={'y':90} if axis=='z' else {}
             for i,suffix in enumerate(('','_low','_boost') if name=='motor' else ('',)):
                 key='axis='+axis+(f',power_setting={i}' if name=='motor' else '')
+                if name=='cvt':
+                    # Minecraft applies negative X, then negative Y rotations.
+                    for positive,x in [('true',{'x':90,'y':0,'z':270}),('false',{'x':270,'y':180,'z':90})]:
+                        variants[key+',positive='+positive]={'model':'principia:block/cvt','x':x[axis],'y':90 if axis=='x' else 0}
+                    continue
                 variants[key]={'model':'principia:block/'+name+suffix,**transform}
         save('blockstates/'+name+'.json',{'variants':variants})
         if name=='drive_belt': continue
@@ -213,6 +237,9 @@ d.rectangle((3,3,12,12),'#124660');d.line((3,8,12,8),'#f2ab47')
 for x in (3,7,11):
     for y in (4,9): d.rectangle((x,y,x+1,y+2),'#94fff5')
 png('item/tandem_plan',im)
+d.rectangle((3,3,12,12),'#124660');d.line((4,6,10,4,12,6,12,10,10,11,4,9,4,6),'#b3cee0')
+d.ellipse((3,6,6,9),'#ffbf53'); d.ellipse((8,5,12,10),'#73fff3');d.point((10,7),ink)
+png('item/cvt_plan',im)
 im,d=icon(); d.rounded_rectangle((0,3,15,13),5,'#303b48',ink)
 d.rounded_rectangle((1,4,14,12),4,outline='#db8c45')
 d.rounded_rectangle((3,6,12,10),2,ink+'00',ink)

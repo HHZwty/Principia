@@ -20,8 +20,9 @@ public sealed interface Port permits Port.Rotation, Port.Material, Port.Signal {
     Geometry geometry();
     Timing timing();
 
-    /** 轴线取世界坐标正向。轴端无尺寸参数，啮合使用齿数，带轮使用半径 m。 */
-    record Rotation(Axis axis, Geometry geometry, double size) implements Port {
+    /** 轴线取世界坐标正向。轴端 factor 为相对部件参考轴的转速比。啮合使用齿数，带轮使用半径 m。 */
+    record Rotation(Axis axis, Geometry geometry, double size, double factor) implements Port {
+        public Rotation(Axis axis, Geometry geometry, double size) { this(axis,geometry,size,1); }
         public Rotation {
             Objects.requireNonNull(axis);
             boolean valid = switch (geometry) {
@@ -31,7 +32,8 @@ public sealed interface Port permits Port.Rotation, Port.Material, Port.Signal {
                 case BELT_SURFACE, DRIVE_BELT -> size > 0 && size <= .5 && axis != Axis.Y;
                 default -> false;
             };
-            if (!valid) throw new IllegalArgumentException("Invalid rotation port");
+            if (!valid || !(factor>0 && Double.isFinite(factor)) || (geometry!=Geometry.AXLE && factor!=1))
+                throw new IllegalArgumentException("Invalid rotation port");
         }
         public Domain domain() { return Domain.ROTATION; }
         public Direction direction() { return Direction.BOTH; }

@@ -49,6 +49,15 @@ final class FactoryData extends SavedData {
     Workshop lookup(BlockPos p) { return cells.get(ChunkPos.asLong(p)); }
     MillControl lookup(Nip nip) { return controls.get(Lane.of(nip)); }
     Workshop at(BlockPos p) { return cells.computeIfAbsent(ChunkPos.asLong(p), key -> new Workshop()); }
+    void loaded(BlockPos p,Part part) {
+        // A chunk reload is not a new placement: keep the saved setpoint and ramp.
+        if (part.cvt()!=null) {
+            Part saved=at(p).partsView().get(pos(p));
+            if (saved!=null && saved.cvt()!=null && saved.axis()==part.axis()
+                    && saved.cvt().positiveOutput()==part.cvt().positiveOutput()) return;
+        }
+        place(p,part);
+    }
     void place(BlockPos p, Part part) { at(p).place(pos(p),part); setDirty(); }
     void remove(BlockPos p) {
         Workshop w=at(p);

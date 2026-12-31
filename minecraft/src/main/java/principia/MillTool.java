@@ -21,7 +21,7 @@ import static principia.ComponentType.*;
 import static principia.FactoryData.*;
 
 final class MillTool extends Item {
-    enum Mode { BUILD, TANDEM_PLAN, ROTARY_PLAN, INSPECT, FEED, SHEAR }
+    enum Mode { BUILD, CVT_PLAN, TANDEM_PLAN, ROTARY_PLAN, INSPECT, FEED, SHEAR }
     private final Mode mode;
     @Override public Component getName(ItemStack stack) {
         if (mode!=Mode.FEED) return super.getName(stack);
@@ -32,6 +32,11 @@ final class MillTool extends Item {
     }
     @Override public void appendHoverText(ItemStack stack, TooltipContext context, java.util.List<Component> lines,
                                            net.minecraft.world.item.TooltipFlag flag) {
+        if (mode==Mode.CVT_PLAN) {
+            lines.add(Component.literal("右键平地 · 3 × 1 · 西侧电机 → 无级变速箱 → 东侧飞轮"));
+            lines.add(Component.literal("空手右键中间箱体调速 · 黄入青出 · 可输入 4/3").withStyle(net.minecraft.ChatFormatting.AQUA));
+            return;
+        }
         if (mode==Mode.TANDEM_PLAN) {
             lines.add(Component.literal("右键平地 · 6 × 7 × 4 · 北进南出 · 自动接料"));
             lines.add(Component.literal("单动力源 · 25 → 20 → 15 → 10 mm · 整件交接").withStyle(net.minecraft.ChatFormatting.AQUA));
@@ -75,11 +80,14 @@ final class MillTool extends Item {
         Player player = ctx.getPlayer();
         BlockPos p = ctx.getClickedPos();
         BlockState state = ctx.getLevel().getBlockState(p);
-        boolean plan=mode==Mode.TANDEM_PLAN || mode==Mode.BUILD || mode==Mode.ROTARY_PLAN;
+        boolean plan=mode==Mode.CVT_PLAN || mode==Mode.TANDEM_PLAN || mode==Mode.BUILD || mode==Mode.ROTARY_PLAN;
         if (mode==Mode.SHEAR || player == null || (!plan && !(state.getBlock() instanceof MachineBlock))) return InteractionResult.PASS;
         if (!(ctx.getLevel() instanceof ServerLevel level)) return InteractionResult.SUCCESS;
         if (!player.isCreative()) {
             say(player,"试玩工具仅供创造模式使用。");
+        } else if (mode==Mode.CVT_PLAN) {
+            if (ctx.getClickedFace()==Direction.UP) cvtBench(level,p.above(),player);
+            else say(player,"请右键平地的上表面，东西方向预留三格。");
         } else if (mode==Mode.TANDEM_PLAN) {
             if (ctx.getClickedFace()==Direction.UP) TandemPlan.build(level,p.above(),player);
             else say(player,"请右键平地的上表面，预留 6 × 7 × 4 格空气。");
@@ -152,6 +160,22 @@ final class MillTool extends Item {
         }
         return n.feedAxis()==Axis.Y ? "轧机 · 竖向送料" : "轧机控制台";
     }
+    private static void cvtBench(ServerLevel level,BlockPos center,Player player) {
+        var chunk=new ChunkPos(center);
+        BlockPos base=new BlockPos(Math.clamp(center.getX(),chunk.getMinBlockX()+1,chunk.getMaxBlockX()-1),center.getY(),center.getZ());
+        for (int i=-1;i<=1;i++) {
+            var at=base.east(i);
+            if (!level.isInWorldBounds(at) || !level.hasChunkAt(at) || !level.mayInteract(player,at)
+                    || !level.isEmptyBlock(at) || !level.isUnobstructed(null,net.minecraft.world.phys.shapes.Shapes.create(new AABB(at)))) {
+                say(player,"试车台需要东西三格空地，检查 %s。",at.toShortString()); return;
+            }
+        }
+        ComponentType[] line={MOTOR,CVT,FLYWHEEL};
+        for (int i=0;i<line.length;i++) if (!level.setBlockAndUpdate(base.east(i-1),line[i].block.get().defaultBlockState())) {
+            say(player,"搭建被阻止，请检查 %s。",base.east(i-1).toShortString()); return;
+        }
+        say(player,"试车台已建好 · 空手右键中间的变速箱，试试 4/3，再看东侧飞轮。");
+    }
     private static void inspect(ServerLevel level, BlockPos p, Player player, BlockState state, Workshop w, Nip n) {
         MachineBlock b = (MachineBlock)state.getBlock();
         if (player.isShiftKeyDown() && b.type==MECHANICAL_SHEAR) {
@@ -177,6 +201,11 @@ final class MillTool extends Item {
             return;
         }
         double omega = w.speed(pos(p));
+        if (b.type==CVT) {
+            var box=w.partsView().get(pos(p)).cvt();
+            say(player,"无级变速箱 · %.6f× → %.6f×%s · 黄入 %+.2f → 青出 %+.2f RPM",
+                    box.ratio(),box.target(),box.locked()?" 目标已锁":"",omega*30/Math.PI,omega*box.ratio()*30/Math.PI);
+        }
         if (b.type==DRIVE_BELT) {
             say(player,"动力皮带 · 带速 %.3f m/s · 仅传递动力，不运料",Math.abs(omega)*b.part(state).radius());
             return;

@@ -1,0 +1,34 @@
+{
+  "variants": {
+    "axis=x,positive=true": {
+      "model": "principia:block/cvt",
+      "x": 90,
+      "y": 90
+    },
+    "axis=x,positive=false": {
+      "model": "principia:block/cvt",
+      "x": 270,
+      "y": 90
+    },
+    "axis=y,positive=true": {
+      "model": "principia:block/cvt",
+      "x": 0,
+      "y": 0
+    },
+    "axis=y,positive=false": {
+      "model": "principia:block/cvt",
+      "x": 180,
+      "y": 0
+    },
+    "axis=z,positive=true": {
+      "model": "principia:block/cvt",
+      "x": 270,
+      "y": 0
+    },
+    "axis=z,positive=false": {
+      "model": "principia:block/cvt",
+      "x": 90,
+      "y": 0
+    }
+  }
+}

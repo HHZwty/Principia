@@ -37,7 +37,7 @@ public sealed interface Connection {
         if (out instanceof Rotation x && in instanceof Rotation y) {
             if (x.axis() != y.axis() || x.geometry() != y.geometry()) return Optional.empty();
             double ratio = switch (x.geometry()) {
-                case AXLE -> x.axis() == normal ? 1 : 0;
+                case AXLE -> x.axis() == normal ? x.factor()/y.factor() : 0;
                 case PITCH_CONTACT -> x.axis() != normal && x.size()+y.size() == 80
                         ? -x.size()/y.size() : 0;
                 case FINE_PITCH -> x.axis() != normal && x.size()+y.size() == 90

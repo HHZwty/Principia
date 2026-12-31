@@ -32,6 +32,9 @@ public final class Principia {
     static final DeferredItem<Goggles> GOGGLES = ITEMS.register("engineer_goggles", () -> new Goggles());
     static final List<DeferredBlock<MachineBlock>> PARTS = new ArrayList<>();
     static final DeferredItem<MillTool> PLAN = tool("mill_plan", MillTool.Mode.BUILD);
+    static final Supplier<net.minecraft.world.inventory.MenuType<CvtMenu>> CVT_MENU = MENUS.register("cvt", () ->
+        new net.minecraft.world.inventory.MenuType<>(CvtMenu::new, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS));
+    static final DeferredItem<MillTool> CVT_PLAN = tool("cvt_plan", MillTool.Mode.CVT_PLAN);
     static final DeferredItem<MillTool> TANDEM_PLAN = tool("tandem_plan", MillTool.Mode.TANDEM_PLAN);
     static final DeferredItem<DriveBelt> STRAP = ITEMS.register("transmission_belt", DriveBelt::new);
     static final DeferredItem<MillTool> ROTARY_PLAN = tool("rotary_shear_plan", MillTool.Mode.ROTARY_PLAN);
@@ -54,7 +57,7 @@ public final class Principia {
 
     public Principia(IEventBus bus) {
         for (ComponentType type : ComponentType.values()) {
-            type.block = BLOCKS.register(type.id(), () -> type.pulley() ? new PulleyBlock(type) : new MachineBlock(type));
+            type.block = BLOCKS.register(type.id(), () -> type==ComponentType.CVT ? new CvtBlock() : type.pulley() ? new PulleyBlock(type) : new MachineBlock(type));
             PARTS.add(type.block);
             if (type!=ComponentType.DRIVE_BELT) ITEMS.registerSimpleBlockItem(type.block);
         }
@@ -70,6 +73,7 @@ public final class Principia {
         MENUS.register(bus);
         bus.addListener(MillIntake::register);
         bus.addListener(Observation::register);
+        bus.addListener(CvtMenu.Command::register);
         NeoForge.EVENT_BUS.addListener(Observation::tick);
         NeoForge.EVENT_BUS.addListener(FactoryData::tick);
     }

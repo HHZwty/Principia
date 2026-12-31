@@ -56,6 +56,11 @@ final class WorkshopIO {
             // Keep the v1 layout: the integer slot is specific to the part kind.
             writeDouble(p.drag()); writeInt(p.kind()==Kind.PULLEY ? p.beltLinks() : p.teeth()); writeDouble(p.radius());
             writeDouble(p.targetSpeed()); writeDouble(p.maxTorque());
+            if (p.kind()==Kind.CVT) {
+                Cvt box=p.cvt();
+                writeBoolean(box.positiveOutput()); writeDouble(box.ratio());
+                writeDouble(box.target()); writeBoolean(box.locked());
+            }
         }
         void catalog(ProductCatalog c) throws IOException {
             writeInt(c.rules().size());
@@ -102,7 +107,8 @@ final class WorkshopIO {
             double inertia=readDouble(), drag=readDouble();
             int config=readInt();
             return new Part(kind,axis,inertia,drag,kind==Kind.PULLEY ? 0 : config,
-                    readDouble(),readDouble(),readDouble(),kind==Kind.PULLEY ? config : 0);
+                    readDouble(),readDouble(),readDouble(),kind==Kind.PULLEY ? config : 0,
+                    kind==Kind.CVT ? new Cvt(readBoolean(),readDouble(),readDouble(),readBoolean()) : null);
         }
         ProductCatalog catalog() throws IOException {
             var rules = new ArrayList<Spec>();

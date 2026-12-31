@@ -7,7 +7,19 @@ import java.util.Objects;
  * 单位依次为 kg·m²、N·m·s/rad、齿数、m、rad/s、N·m。工厂方法里的数值是游戏初值。
  */
 public record Part(Kind kind, Axis axis, double inertia, double drag, int teeth,
-                   double radius, double targetSpeed, double maxTorque, int beltLinks) implements IndustrialModule {
+                   double radius, double targetSpeed, double maxTorque, int beltLinks, Cvt cvt) implements IndustrialModule {
+    public Part(Kind kind, Axis axis, double inertia, double drag, int teeth,
+                double radius, double targetSpeed, double maxTorque, int beltLinks) {
+        this(kind,axis,inertia,drag,teeth,radius,targetSpeed,maxTorque,beltLinks,null);
+    }
+
+    public static Part cvt(Axis axis, boolean positiveOutput) {
+        return new Part(Kind.CVT,axis,8,.3,0,0,0,0,0,new Cvt(positiveOutput,1,1,false));
+    }
+    Part withCvt(Cvt value) {
+        return new Part(kind,axis,inertia,drag,teeth,radius,targetSpeed,maxTorque,beltLinks,value);
+    }
+
     /** Pulleys expose a belt port only where a strap was fastened. */
     public static final int NEGATIVE = 1, POSITIVE = 2, BOTH = NEGATIVE | POSITIVE;
 
@@ -30,6 +42,8 @@ public record Part(Kind kind, Axis axis, double inertia, double drag, int teeth,
         if (kind == Kind.DRIVE_BELT && normal == axis) return null;
         if (domain == Port.Domain.SIGNAL) return normal == axis ? SPEED : null;
         if (domain != Port.Domain.ROTATION) return null;
+        if (normal == axis && cvt!=null && (side>0)==cvt.positiveOutput())
+            return new Port.Rotation(axis,Port.Geometry.AXLE,0,cvt.ratio());
         if (normal == axis) return AXLES[axis.ordinal()];
         if (kind == Kind.FINE_GEAR) return new Port.Rotation(axis, Port.Geometry.FINE_PITCH, teeth);
         if (kind == Kind.GEAR) return new Port.Rotation(axis, Port.Geometry.PITCH_CONTACT, teeth);
@@ -43,6 +57,7 @@ public record Part(Kind kind, Axis axis, double inertia, double drag, int teeth,
 
     public Part {
         Objects.requireNonNull(kind);
+        if ((kind==Kind.CVT)!=(cvt!=null)) throw new IllegalArgumentException("Missing or unexpected CVT");
         Objects.requireNonNull(axis);
         if (!Double.isFinite(inertia) || !Double.isFinite(drag) || drag < 0
                 || (kind == Kind.FRAME ? inertia != 0 : inertia <= 0)) {
@@ -85,6 +100,7 @@ public record Part(Kind kind, Axis axis, double inertia, double drag, int teeth,
             case BELT, PULLEY, DRIVE_BELT -> 6.0 / radius;   // flexible belt
             case SHEAR, SHEAR_FEED -> 2.0 / radius;  // feed rolls
             case SMOOTH_ROLL, TOOTHED_ROLL -> 30.0 / radius;
+            case CVT -> 240 / Math.max(1,cvt.ratio());
             case MOTOR, SHAFT, BEARING -> 30.0 / .125;
         };
     }

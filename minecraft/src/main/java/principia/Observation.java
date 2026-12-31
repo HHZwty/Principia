@@ -107,6 +107,7 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
                 case SHEAR_FEED -> "旋剪送料辊";
                 case KNIFE_ROTOR -> "旋剪刀轴 · 单刀";
                 case FLYWHEEL -> fmt("飞轮 · %.0f kg·m²",part.inertia());
+                case CVT -> "无级变速箱"+(part.cvt().locked()?" · 目标已锁":"");
                 case SHAFT -> "传动轴";
                 case BEARING -> "轴承";
                 case MECHANICAL_SHEAR -> "机械剪板机";
@@ -129,6 +130,11 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
                 double omega=w.speed(p);
                 rotation=direction(part.axis(),(int)Math.signum(omega));
                 rows.add(new Row(MOTION.color,fmt("%+.1f RPM  /  %+.2f rad/s",omega*30/Math.PI,omega),fmt("%+.1f RPM",omega*30/Math.PI),3));
+                if (part.cvt()!=null) {
+                    var box=part.cvt();
+                    rows.add(new Row(MOTION.color,fmt("%.4f× → %.4f× · 输出 %+.2f RPM",box.ratio(),box.target(),omega*box.ratio()*30/Math.PI),
+                            fmt("%.4f× · %+.2f RPM",box.ratio(),omega*box.ratio()*30/Math.PI),4));
+                }
                 if (part.radius()>0) {
                     String label=switch (b.type) {
                         case SMALL_PULLEY, PULLEY, LARGE_PULLEY -> "轮缘线速";
