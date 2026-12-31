@@ -320,6 +320,29 @@ public final class Regression {
                 check(w.powered(top) && w.powered(ROOT.offset(Y,1)) && w.forwardFeedSign(high)==0,"same-direction rolls");
             }
         });
+        run("train-governor", () -> {
+            Workshop w=new Workshop();
+            w.place(ROOT,Part.motor(X,3,60000));
+            for(int i=0;i<2;i++) {
+                w.place(new Pos(i+1,i,0),Part.gear(X,60));
+                w.place(new Pos(i+1,i+1,0),Part.gear(X,20));
+            }
+            Pos wheel=new Pos(3,2,0);
+            w.place(wheel,Part.flywheel(X,1500));
+            for(int i=0;i<500;i++) w.tickInterlocked();
+            var rating=w.rating(ROOT).orElseThrow();
+            check(rating.governed() && rating.limitingPart().equals(wheel),"wrong weakest member");
+            near(rating.loadFraction(),0); near(rating.speedFraction(),1);
+            near(w.speed(wheel),10/.45); near(w.speed(ROOT),10/.45/9);
+            w.remove(wheel);
+            for(int i=0;i<100;i++) w.tickInterlocked();
+            check(!w.rating(ROOT).orElseThrow().governed() && w.speed(ROOT)>2.9,"stale brake");
+            Workshop loaded=mill(); loaded.place(new Pos(-3,0,0),Part.motor(X,3,10000));
+            feed(loaded,ENTRY,1,STOCK); loaded.tickInterlocked();
+            check(loaded.rating(ROOT).orElseThrow().loadFraction()>1 && loaded.speed(ROOT)==0,"stall warning");
+            loaded.extract(ENTRY); loaded.tickInterlocked();
+            near(loaded.rating(ROOT).orElseThrow().loadFraction(),0);
+        });
         run("four-faces", () -> {
             Workshop w=new Workshop();
             for (Pos p:List.of(ROOT,ROOT.offset(Y,1),ROOT.offset(Y,-1),ROOT.offset(Z,1),ROOT.offset(Z,-1))) {

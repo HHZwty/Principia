@@ -18,6 +18,10 @@ public record Diagnosis(Workshop.Reading reading, double gapM, int expectedFirst
     /** 同一刚性链的当前加工需求功率和阻尼损耗（W）、总动能（J）。不是该段轴上的扭矩或电机输入。 */
     public record Train(Shaft shaft, double loadWatts, double lossWatts, double energyJ) {}
 
+    /** Governing member and speed limit referred to this shaft; load is train-wide. */
+    public record Rating(Pos limitingPart,double maxOmega,double speedFraction,double loadFraction,
+                         boolean governed) {}
+
     /** 单位 rad/s、N·m。两轴可能属于同一网络，各轴读数不能相加。 */
     public record Shaft(Pos position, double speed, boolean locked,
                         double signedStartingTorque, double requiredTorque) {

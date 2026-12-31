@@ -156,6 +156,11 @@ final class MillTool extends Item {
         double omega = w.speed(pos(p));
         say(player,"%s 轴  |  %+.2f rad/s  ·  %+.1f RPM  |  %s  |  本区块待领 %d 件",
                 state.getValue(MachineBlock.AXIS),omega,omega*30/Math.PI,w.locked(pos(p))?"§c锁死§f":"未锁定",w.pendingOutputs().size());
+        w.rating(pos(p)).ifPresent(r->{
+            say(player,"%s %.1f RPM · 已用 %.0f%% · 限速件 %s",r.governed()?"§c限速中§f":r.speedFraction()>=.8?"接近上限":"整链上限",
+                    r.maxOmega()*30/Math.PI,r.speedFraction()*100,block(r.limitingPart()).toShortString());
+            if (r.loadFraction()>=.8) say(player,"%s · 整链启动需求 %.0f%%，建议减速增扭或分道次。",r.loadFraction()>=1?"§c过载§f":"高负载",100*r.loadFraction());
+        });
         if (b.type == MOTOR) say(player,"启动扭矩 %d N·m。潜行右键切换 40,000 → 10,000 → 60,000。",(int)b.part(state).maxTorque());
         if (b.type == ROLL && n == null) say(player,"未找到配对辊，请检查轴向、平行位置和区块边界。");
         if (n == null) return;

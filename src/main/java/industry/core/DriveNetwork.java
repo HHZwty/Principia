@@ -102,6 +102,11 @@ final class DriveNetwork {
             Part part = parts.get(p);
             double r = entry.getValue() / scale;
             if (r == 0) rotor.locked = true;
+            double limit=part.ratedOmega()/Math.abs(r);
+            if (limit<rotor.ceiling) {
+                rotor.ceiling=limit;
+                rotor.weakest=p;
+            }
             Motion old = previous.get(p);
             members.put(p, new Member(rotor, r, old == null ? 0 : old.angle));
             rotor.inertia += part.inertia() * r * r;
@@ -123,6 +128,14 @@ final class DriveNetwork {
     double speed(Pos p) {
         Member m = members.get(p);
         return m == null ? 0 : m.ratio * m.rotor.omega;
+    }
+
+    Optional<Diagnosis.Rating> rating(Pos p) {
+        Member m=members.get(p);
+        if (m==null || m.rotor.weakest==null || m.ratio==0) return Optional.empty();
+        Rotor r=m.rotor;
+        return Optional.of(new Diagnosis.Rating(r.weakest,r.ceiling*Math.abs(m.ratio),
+                Math.abs(r.omega)/r.ceiling,r.loadFraction,r.governed));
     }
 
     boolean locked(Pos p) {
@@ -214,7 +227,7 @@ final class DriveNetwork {
         if (m != null) m.rotor.braking = true;
     }
 
-    void step(double seconds, Map<Pos, Double> resistingTorques) {
+    void step(double seconds, Map<Pos, Double> resistingTorques, boolean safety) {
         if (!Double.isFinite(seconds) || seconds <= 0) throw new IllegalArgumentException("dt");
         for (var entry : resistingTorques.entrySet()) {
             double torque = entry.getValue();
@@ -223,11 +236,19 @@ final class DriveNetwork {
             if (m != null) m.rotor.resistance += Math.abs(m.ratio) * torque;
         }
         for (Rotor rotor : rotors) {
+            rotor.governed=false;
+            rotor.loadFraction=rotor.stallTorque==0 || rotor.braking ? 0 : rotor.resistance/Math.abs(rotor.stallTorque);
             if (rotor.braking) {
                 rotor.omega = 0;
                 rotor.braking = false;
             } else if (!rotor.locked) {
                 rotor.integrate(seconds);
+                // Dissipative governor on the single rigid DOF, before phase and workpiece travel.
+                // No forced acceleration, gear slip, or additional steps at higher speed.
+                if (safety && Math.abs(rotor.omega)>rotor.ceiling) {
+                    rotor.omega=Math.copySign(rotor.ceiling,rotor.omega);
+                    rotor.governed=true;
+                }
                 rotor.angle += rotor.omega * seconds;
             }
             rotor.reversing = false;
@@ -241,7 +262,9 @@ final class DriveNetwork {
         final MotorCurve reverse = new MotorCurve();
         Pos[] positions;
         double omega, angle, inertia, drag, stallTorque, resistance;
-        boolean locked, braking, reversing;
+        boolean locked, braking, reversing, governed;
+        Pos weakest;
+        double ceiling=Double.POSITIVE_INFINITY, loadFraction;
 
         void addMotor(Part motor, double r) {
             // 本地扭矩为限幅的线性调速器。目标为零时按 1 rad/s 达到额定制动力。

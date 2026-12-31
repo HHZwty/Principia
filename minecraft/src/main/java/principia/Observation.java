@@ -40,7 +40,7 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
             buf.writeNullable(p.support,(out,pos)->out.writeBlockPos(pos));
         });
     },b->new Observation(b.readResourceLocation(),b.readBlockPos(),b.readUnsignedByte(),
-        b.readCollection(FriendlyByteBuf.limitValue(ArrayList::new,16),buf->new Row(buf.readInt(),buf.readUtf(128))),
+        b.readCollection(FriendlyByteBuf.limitValue(ArrayList::new,24),buf->new Row(buf.readInt(),buf.readUtf(128))),
         b.readNullable(buf->buf.readEnum(Direction.class)),
         b.readNullable(buf->new Path(buf.readBlockPos(),buf.readEnum(Direction.class),
             buf.readNullable(in->in.readEnum(Direction.class)),buf.readBlockPos(),buf.readBlockPos(),buf.readBoolean(),buf.readNullable(in->in.readBlockPos())))));
@@ -121,6 +121,13 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
                 rows.add(new Row(DRIVE.color,fmt("阻尼 %.1f W  /  储能 %.2f kJ",train.lossWatts(),train.energyJ()/1000)));
             });
         }
+        if (DRIVE.in(mask)) w.rating(p).ifPresent(r->{
+            boolean fast=r.speedFraction()>=.8;
+            rows.add(new Row(fast?ALERT:DRIVE.color,fmt("%s %.0f RPM · %.0f%%",r.governed()?"限速中":fast?"临近极限":"链限速",
+                    r.maxOmega()*30/Math.PI,100*r.speedFraction())));
+            if (fast) rows.add(new Row(ALERT,"限速件  "+block(r.limitingPart()).toShortString()));
+            if (r.loadFraction()>=.8) rows.add(new Row(ALERT,fmt("%s · 启动需求 %.0f%%",r.loadFraction()>=1?"过载":"高负载",100*r.loadFraction())));
+        });
         Path path=null;
         if (PATH.in(mask) && !frame) {
             if (w.locked(p)) rows.add(new Row(ALERT,"传动锁死 · 检查齿轮闭环"));

@@ -23,7 +23,7 @@ final class MillMenu extends AbstractContainerMenu {
             DEMAND=7, CAPACITY=8, MODE=9, REV=10, AUTOMATIC=11, STILL=12, SHARED=13,
             SUPPORT_X=14, SUPPORT_Y=15, SUPPORT_Z=16, FLOW=17, MISSING=18, UNITS_LO=19, UNITS_HI=20;
     enum Status {
-        IDLE("待机"), RUNNING("轧制中"), STALLED("堵转 · 提高扭矩"), BROKEN("支撑缺失"),
+        IDLE("待机"), RUNNING("轧制中"), STALLED("堵转 · 检查过载"), BROKEN("支撑缺失"),
         DRIVE("传动中断"), BLOCKED("出口被挡"), WRONG("检查旋向"), NO_GRIP("无法咬入"),
         STOPPED("停机"), EMERGENCY("急停锁定"), FINISH("收尾停机");
         final String label;

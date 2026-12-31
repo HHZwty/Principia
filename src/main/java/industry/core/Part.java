@@ -51,6 +51,19 @@ public record Part(Kind kind, Axis axis, double inertia, double drag, int teeth,
         }
     }
 
+    /** Prototype continuous rim ratings in m/s (not fracture predictions). Divide by
+     * working radius to obtain rad/s. A gear's pitch radius is teeth / 80 metres. */
+    public double ratedOmega() {
+        return switch (kind) {
+            case FRAME -> Double.POSITIVE_INFINITY;
+            case GEAR -> 30.0 / (teeth/80.0);
+            case FLYWHEEL -> 10.0 / .45; // cast rim
+            case BELT -> 6.0 / radius;   // flexible belt
+            case SMOOTH_ROLL, TOOTHED_ROLL -> 30.0 / radius;
+            case MOTOR, SHAFT, BEARING -> 30.0 / .125;
+        };
+    }
+
     public boolean isRoll() {
         return kind == Kind.SMOOTH_ROLL || kind == Kind.TOOTHED_ROLL;
     }

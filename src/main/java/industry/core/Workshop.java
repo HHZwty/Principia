@@ -339,6 +339,8 @@ public final class Workshop {
         return drive.speed(pos);
     }
 
+    public Optional<Diagnosis.Rating> rating(Pos p) { return drive.rating(p); }
+
     public boolean locked(Pos pos) {
         return drive.locked(pos);
     }
@@ -489,7 +491,7 @@ public final class Workshop {
             if ((part.isRoll() && !ready.contains(p)) || (part.kind() != Kind.FRAME && !drive.powered(p)))
                 drive.brake(p);
         });
-        tick(null,transfer);
+        tick(null,transfer,true);
     }
 
     /** 正转指令下两辊接触面的共同送料方向。未驱动、锁死或两面相向滑动时为 0。 */
@@ -535,14 +537,14 @@ public final class Workshop {
         long loadNs, driveNs, transportNs;
     }
 
-    void tick(Timings timing) { tick(timing,null); }
-    private void tick(Timings timing,Transfer transfer) {
+    void tick(Timings timing) { tick(timing,null,false); }
+    private void tick(Timings timing,Transfer transfer,boolean safety) {
         commit();
         long start = timing == null ? 0 : System.nanoTime();
         torques.clear();
         for (Station station : stations.values()) station.load(torques);
         long loaded = timing == null ? 0 : System.nanoTime();
-        drive.step(DT, torques);
+        drive.step(DT, torques,safety);
         ticks++;
         for (int i = 0; i < instruments.size(); i++) instruments.get(i).update(ticks, drive);
         long solved = timing == null ? 0 : System.nanoTime();
