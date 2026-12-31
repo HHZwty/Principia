@@ -72,6 +72,7 @@ public final class Workshop {
 
     /** 出料凭据。没有完整成品时仅结转余量。 */
     public record Receipt(Optional<Products> products, long residueMg) {}
+    private final Set<Pos> claimed = new HashSet<>();
     private final Set<Pos> replaced = new HashSet<>();
     private Map<Lane, Station> stations = new LinkedHashMap<>();
     private List<Nip> nips = List.of();
@@ -266,15 +267,6 @@ public final class Workshop {
         lastTouched = changed.isEmpty() ? 0 : drive.update(parts,changed,replaced);
         if (changed.isEmpty()) return;
         if (geometry) rebuildStations();
-        else {
-            // 轴或电机也可能挡住出口。只重绑指向变化格的相邻通道。
-            for (Pos p : changed) for (Axis axis : Axis.values()) {
-                for (int sign=-1; sign<=1; sign+=2) {
-                    Station station = stations.get(new Lane(p.offset(axis,sign),axis));
-                    if (station != null) station.bind(stations,parts);
-                }
-            }
-        }
         for (Tachometer probe : instruments)
             probe.bind(parts.get(probe.source()), replaced.contains(probe.source()));
         replaced.clear();
@@ -304,8 +296,23 @@ public final class Workshop {
         }
         stations = fresh;
         // 在恢复旧工位之后绑定，防止路径仍指向已丢弃的临时工位。
-        for (Station station : stations.values()) station.bind(stations, parts);
+        for (int side : new int[]{-1,1}) {
+            Map<Lane,Station> mouths=new HashMap<>();
+            for (Station station:stations.values()) {
+                Lane mouth=station.mouth(-side,stations,parts);
+                // Two inlets on exactly the same face are ambiguous: neither may take it.
+                if (mouths.containsKey(mouth)) mouths.put(mouth,null); else mouths.put(mouth,station);
+            }
+            for (Station station:stations.values()) station.bind(side,station.mouth(side,stations,parts),mouths);
+        }
     }
+
+    public Lane port(Lane lane,int side) {
+        if (Math.abs(side)!=1) throw new IllegalArgumentException("port direction");
+        return stations.get(lane).portLane(side);
+    }
+    public Lane receiver(Lane lane,int side) { return stations.get(lane).receiver(side); }
+    public int batchDirection(Lane lane) { return stations.get(lane).direction(); }
 
     public List<Nip> nips() {
         return nips;
@@ -456,6 +463,13 @@ public final class Workshop {
 
     /** Commands apply to the rigid components of both rolls, for this step only. */
     public void tickInterlocked(Set<Lane> stopped, Set<Lane> reversed) {
+        tickInterlocked(stopped,reversed,null);
+    }
+    /** Called only for a ready batch with space. Null receiver denotes an external outlet. */
+    @FunctionalInterface public interface Transfer {
+        boolean allow(Lane source,Lane outlet,Lane receiver,int direction,Workpiece piece);
+    }
+    public void tickInterlocked(Set<Lane> stopped, Set<Lane> reversed, Transfer transfer) {
         commit();
         Set<Pos> ready = new HashSet<>();
         for (Nip nip : nips) {
@@ -475,7 +489,7 @@ public final class Workshop {
             if ((part.isRoll() && !ready.contains(p)) || (part.kind() != Kind.FRAME && !drive.powered(p)))
                 drive.brake(p);
         });
-        tick();
+        tick(null,transfer);
     }
 
     /** 正转指令下两辊接触面的共同送料方向。未驱动、锁死或两面相向滑动时为 0。 */
@@ -521,7 +535,8 @@ public final class Workshop {
         long loadNs, driveNs, transportNs;
     }
 
-    void tick(Timings timing) {
+    void tick(Timings timing) { tick(timing,null); }
+    private void tick(Timings timing,Transfer transfer) {
         commit();
         long start = timing == null ? 0 : System.nanoTime();
         torques.clear();
@@ -533,8 +548,9 @@ public final class Workshop {
         long solved = timing == null ? 0 : System.nanoTime();
         for (Station station : stations.values()) station.advance(drive, DT);
         // 所有工位完成本刻运动后再交接，防止一刻内跨过多道工序。
+        claimed.clear();
         for (Station station : stations.values()) {
-            Lane next = station.dispatch();
+            Lane next = station.dispatch(parts,claimed,transfer);
             if (next != null) {
                 Workpiece result = station.extract();
                 outputs.add(new Output(next, Reason.EXIT, result, catalog.classify(result)));

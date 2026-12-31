@@ -134,7 +134,7 @@ final class MillTool extends Item {
             }
             if (below || above) return below && above ? "轧机 · 中道" : below ? "轧机 · 上道" : "轧机 · 下道";
         }
-        return "轧机控制台";
+        return n.feedAxis()==Axis.Y ? "轧机 · 竖向送料" : "轧机控制台";
     }
     private static void inspect(ServerLevel level, BlockPos p, Player player, BlockState state, Workshop w, Nip n) {
         MachineBlock b = (MachineBlock)state.getBlock();
@@ -165,7 +165,7 @@ final class MillTool extends Item {
         int sign=d.reading().piece().isPresent() || control.pending(w,n)!=null ? control.batchSign(n) : control.sign(w,n);
         if (sign==0) say(player,"%s · 无有效送料方向，请检查动力和齿轮旋向。",title(w,n));
         else say(player,"%s  ·  入口 %s  ·  出口 %s",title(w,n),
-                block(lane.next(-sign).pos()).toShortString(),block(lane.next(sign).pos()).toShortString());
+                block(w.port(lane,-sign).pos()).toShortString(),block(w.port(lane,sign).pos()).toShortString());
         say(player,"辊隙 %.1f mm  ·  进度 %.0f%%  |  %s",1000*d.gapM(),100*d.reading().progress(),d.action());
         if (!d.missingSupports().isEmpty()) say(player,"缺少支撑：%s",d.missingSupports().stream().map(q -> block(q).toShortString()).toList());
         if (d.reading().state() == Workshop.State.STALLED) {

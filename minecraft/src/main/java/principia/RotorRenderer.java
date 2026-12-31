@@ -38,7 +38,21 @@ public final class RotorRenderer implements BlockEntityRenderer<Rotor> {
         items.renderStatic(models.computeIfAbsent(b,ItemStack::new), ItemDisplayContext.NONE, light, overlay,pose,buffers,rotor.getLevel(),0);
         pose.popPose();
         if (rotor.indicator == 0) return;
-        var icon = switch (Math.abs(rotor.indicator)) {
+        var axis=state.getValue(MachineBlock.AXIS);
+        // Pack each normal independently; signed low byte is the original horizontal display.
+        int packed=rotor.indicator;
+        int y=(byte)packed;
+        packed-=y;
+        if (y!=0) stock(y,net.minecraft.core.Direction.Axis.Y,axis,rotor,pose,buffers,overlay);
+        if ((byte)(packed>>8)!=0) stock((byte)(packed>>8),net.minecraft.core.Direction.Axis.X,axis,rotor,pose,buffers,overlay);
+        if ((byte)(packed>>16)!=0) stock((byte)(packed>>16),net.minecraft.core.Direction.Axis.Z,axis,rotor,pose,buffers,overlay);
+    }
+    private void stock(int code,net.minecraft.core.Direction.Axis normal,net.minecraft.core.Direction.Axis axis,
+                       Rotor rotor,PoseStack pose,MultiBufferSource buffers,int overlay) {
+        var n=net.minecraft.world.phys.Vec3.atLowerCornerOf(net.minecraft.core.Direction.fromAxisAndDirection(normal,net.minecraft.core.Direction.AxisDirection.POSITIVE).getNormal());
+        var a=net.minecraft.world.phys.Vec3.atLowerCornerOf(net.minecraft.core.Direction.fromAxisAndDirection(axis,net.minecraft.core.Direction.AxisDirection.POSITIVE).getNormal());
+        var point=n.scale(.5).add(a.cross(n).scale(code<0 ? -.88 : .88));
+        var icon = switch (Math.abs(code)) {
             case 2 -> Principia.WORKPIECE.get();
             case 3 -> Principia.CUT10.get();
             case 4 -> Principia.CUT20.get();
@@ -47,9 +61,7 @@ public final class RotorRenderer implements BlockEntityRenderer<Rotor> {
             default -> Principia.BILLET.get();
         };
         pose.pushPose();
-        double side = rotor.indicator < 0 ? -.88 : .88;
-        if (state.getValue(MachineBlock.AXIS) == net.minecraft.core.Direction.Axis.X) pose.translate(.5,1,.5+side);
-        else pose.translate(.5-side,1,.5);
+        pose.translate(.5+point.x,.5+point.y,.5+point.z);
         pose.mulPose(entities.cameraOrientation());
         pose.scale(.68f,.68f,.68f);
         items.renderStatic(new ItemStack(icon),ItemDisplayContext.NONE,0xf000f0,overlay,pose,buffers,rotor.getLevel(),0);

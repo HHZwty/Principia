@@ -35,7 +35,7 @@ final class MillIntake implements IItemHandler {
     }
     static void scan(ServerLevel level,Workshop w,Nip nip,MillControl c) {
         if (!c.auto || !c.ready(w,nip)) return;
-        BlockPos p=block(Lane.of(nip).next(-c.sign(w,nip)).pos());
+        BlockPos p=block(w.port(Lane.of(nip),-c.sign(w,nip)).pos());
         if (!level.hasChunkAt(p) || !level.isEmptyBlock(p)) return;
         for (ItemEntity e:level.getEntitiesOfClass(ItemEntity.class,new AABB(p),ItemEntity::isAlive)) {
             if (e.hasPickUpDelay() || !accept(w,nip,c,e.getItem(),false)) continue;

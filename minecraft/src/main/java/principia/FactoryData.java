@@ -99,7 +99,8 @@ final class FactoryData extends SavedData {
                 if (c.reverse) reversed.add(lane);
                 if (w.ticks()%4==0) MillIntake.scan(level,w,nip,c);
             }
-            w.tickInterlocked(stopped,reversed);
+            w.tickInterlocked(stopped,reversed,(from,out,to,sign,piece) ->
+                    to!=null || MillOutput.clear(level,block(out.pos())));
             MillOutput.eject(level,w);
             data.setDirty();
             if (w.partsView().isEmpty() && w.pendingOutputs().isEmpty()) { iter.remove(); continue; }
@@ -115,7 +116,7 @@ final class FactoryData extends SavedData {
     private Map<Pos,Integer> indicators(Workshop w) {
         var result = new HashMap<Pos,Integer>();
         for (var nip : w.nips()) {
-            if (nip.normal()!=Axis.Y) continue;
+
             Lane lane=Lane.of(nip);
             MillControl c=control(nip);
             var reading=w.read(lane).orElseThrow();
@@ -125,7 +126,14 @@ final class FactoryData extends SavedData {
             if (piece==null) continue;
             Steel stock=Steel.from(piece);
             int icon=stock==null ? 2 : stock.indicator();
-            result.put(lane.pos(),icon*(finished ? 1 : -1)*c.batchSign(nip)*nip.feedSign());
+            int side=(finished ? 1 : -1)*c.batchSign(nip);
+            int code=icon*side*nip.feedSign();
+            if (nip.normal()==Axis.Y) result.merge(lane.pos(),code,Integer::sum);
+            else {
+                // Two additional signed bytes, one per horizontal normal. Keep the legacy Y byte.
+                int shift=nip.normal()==Axis.X ? 8 : 16;
+                result.merge(lane.pos(),(code&255)<<shift,Integer::sum);
+            }
         }
         return result;
     }

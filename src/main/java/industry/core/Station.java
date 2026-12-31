@@ -16,20 +16,31 @@ final class Station implements IndustrialModule {
         return normal == lane.axis() && domain == Port.Domain.MATERIAL ? opening : null;
     }
 
-    void bind(Map<Lane, Station> stations, Map<Pos, Part> parts) {
-        negative = route(-1, stations, parts);
-        positive = route(1, stations, parts);
+    // Lane identifies the saved station. Its physical mouth may be on the opposite lip
+    // if a crossing roll occupies the nominal approach. Never detour around a wall.
+    Lane mouth(int side, Map<Lane,Station> stations, Map<Pos,Part> parts) {
+        Lane next=lane.next(side);
+        Part adjacent=parts.get(next.pos());
+        if (nip!=null && adjacent!=null && adjacent.isRoll() && adjacent.axis()==nip.a().axis()
+                && !stations.containsKey(next)) return new Lane(lane.pos().offset(nip.normal(),1),lane.axis());
+        return lane;
     }
 
-    // null 表示阻塞，无 receiver 的通路才是真正的外部出口。
-    private Route route(int sign, Map<Lane, Station> stations, Map<Pos, Part> parts) {
-        Lane next = lane.next(sign);
-        Station target = stations.get(next);
-        if (target == null)
-            return parts.containsKey(next.pos()) ? null : new Route(next, null, opening.widthM());
-        var link = Connection.between(lane.pos(), this, next.pos(), target, Port.Domain.MATERIAL);
-        return link.orElse(null) instanceof Connection.Passage p ? new Route(next,target,p.widthM()) : null;
+    void bind(int side, Lane mouth, Map<Lane,Station> receivers) {
+        Lane next=mouth.next(side);
+        Station target=receivers.get(next);
+        double width=opening.widthM();
+        if (target!=null) {
+            var link=Connection.between(mouth.pos(),this,next.pos(),target,Port.Domain.MATERIAL);
+            width=link.orElse(null) instanceof Connection.Passage p ? p.widthM() : 0;
+        }
+        Route route=new Route(next,target,width);
+        if (side<0) negative=route; else positive=route;
     }
+    private Route route(int side) { return side>0 ? positive : negative; }
+    Lane portLane(int side) { return route(side).next(); }
+    Lane receiver(int side) { Station s=route(side).receiver(); return s==null ? null : s.lane; }
+    int direction() { return occupied() ? direction : 0; }
     final Lane lane;
     final Nip nip;
     private double workingGapM;
@@ -90,12 +101,17 @@ final class Station implements IndustrialModule {
         return java.util.Objects.equals(nip, other.nip) && java.util.Objects.equals(belt, other.belt);
     }
 
-    Lane dispatch() {
+    Lane dispatch(Map<Pos,Part> parts, java.util.Set<Pos> claimed, Workshop.Transfer transfer) {
         if (!ready()) return null;
-        Route route = direction > 0 ? positive : negative;
-        if (route == null || piece.width() > route.widthM()) return null;
-        if (route.receiver() == null) return route.next();
-        if (route.receiver().insert(piece, direction)) extract();
+        Route route=route(direction);
+        Station to=route.receiver();
+        Pos dest=route.next().pos();
+        if (piece.width()>route.widthM() || claimed.contains(dest)
+                || (to==null ? parts.containsKey(dest) : to.occupied())) return null;
+        if (transfer!=null && !transfer.allow(lane,route.next(),to==null ? null : to.lane,direction,piece)) return null;
+        claimed.add(dest);
+        if (to==null) return route.next();
+        if (to.insert(piece,direction)) extract();
         return null;
     }
 
@@ -163,7 +179,7 @@ final class Station implements IndustrialModule {
                     : "检查停转轴的动力连接和启动扭矩，必要时减速增扭或降低负载";
             case OUTPUT_BLOCKED -> {
                 Route route = direction > 0 ? positive : negative;
-                if (route == null) yield "清理出口障碍或对齐相邻物料端口";
+                if (route.receiver()==null && parts.containsKey(route.next().pos())) yield "清理出口障碍或对齐相邻物料端口";
                 if (piece.width() > route.widthM()) yield "下游开口过窄，需容纳 " + piece.width() + " m 宽的工件";
                 if (route.receiver() != null && route.receiver().occupied()) yield "下游有工件，请先疏通下游";
                 yield "出口已释放，下一刻将重试";
@@ -171,7 +187,7 @@ final class Station implements IndustrialModule {
         };
         int positive = nip == null ? (belt.axis()==Axis.X ? 1 : -1) : nip.feedSign();
         return new Diagnosis(read(),workingGapM,occupied() ? direction*positive : 0,
-                shafts,missing,ready() ? java.util.Optional.of(lane.next(direction)) : java.util.Optional.empty(),action);
+                shafts,missing,ready() ? java.util.Optional.of(portLane(direction)) : java.util.Optional.empty(),action);
     }
 
     /** 先汇总全厂负载，再统一求解驱动。即使静止也施加负载，避免欠扭矩反复启停。 */

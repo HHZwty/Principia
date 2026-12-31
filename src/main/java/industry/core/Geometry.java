@@ -53,6 +53,18 @@ final class Geometry {
     static boolean hasSupport(Map<Pos, Part> parts, Pos pos, Axis axis) {
         Part bearing = parts.get(pos);
         if (bearing == null || bearing.kind() != Kind.BEARING || bearing.axis() != axis) return false;
+        if (directFrame(parts,pos,axis)) return true;
+        // The centre bearing of a cross has no free face. A complete cage of four
+        // independently framed bearings can brace it. Never recurse through a chain.
+        for (Axis side:Axis.values()) if (side!=axis) for (int sign:new int[]{-1,1}) {
+            Pos q=pos.offset(side,sign);
+            Part other=parts.get(q);
+            if (other==null || other.kind()!=Kind.BEARING || other.axis()!=axis || !directFrame(parts,q,axis)) return false;
+        }
+        return true;
+    }
+
+    private static boolean directFrame(Map<Pos,Part> parts,Pos pos,Axis axis) {
         for (Axis side : Axis.values()) {
             if (side == axis) continue;
             if (isFrame(parts.get(pos.offset(side, 1))) || isFrame(parts.get(pos.offset(side, -1)))) {

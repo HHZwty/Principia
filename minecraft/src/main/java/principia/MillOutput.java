@@ -19,7 +19,7 @@ final class MillOutput {
 
     // Each supported Minecraft workpiece is one whole item of its actual size. Never round
     // a custom plate (e.g. 19.9 mm) to a nearby catalogue grade.
-    private static boolean clear(ServerLevel level, BlockPos p) {
+    static boolean clear(ServerLevel level, BlockPos p) {
         return level.isInWorldBounds(p) && level.hasChunkAt(p) && level.isEmptyBlock(p);
     }
     private static BlockPos dropPosition(ServerLevel level, Workshop w, Workshop.Output out) {

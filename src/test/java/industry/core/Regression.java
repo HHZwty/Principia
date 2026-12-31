@@ -320,6 +320,41 @@ public final class Regression {
                 check(w.powered(top) && w.powered(ROOT.offset(Y,1)) && w.forwardFeedSign(high)==0,"same-direction rolls");
             }
         });
+        run("four-faces", () -> {
+            Workshop w=new Workshop();
+            for (Pos p:List.of(ROOT,ROOT.offset(Y,1),ROOT.offset(Y,-1),ROOT.offset(Z,1),ROOT.offset(Z,-1))) {
+                w.place(p,Part.roll(X,.49,false));
+                w.place(p.offset(X,-2),Part.gear(X,40));
+                for (int end:new int[]{-1,1}) {
+                    w.place(p.offset(X,end),Part.bearing(X));
+                    if (!p.equals(ROOT)) w.place(new Pos(end,2*p.y(),2*p.z()),Part.frame());
+                }
+            }
+            w.place(ROOT.offset(X,-3),Part.motor(X,3,100000)); w.commit();
+            check(w.nips().size()==4,"missing face");
+            var exits=new java.util.HashSet<Pos>();
+            for (Nip n:w.nips()) {
+                check(n.a().supported() && n.b().supported(),"unbraced");
+                Lane lane=Lane.of(n); int sign=w.forwardFeedSign(n);
+                Pos out=w.port(lane,sign).pos();
+                check(Math.abs(out.y())==1 && Math.abs(out.z())==1 && exits.add(out),"crossing exit");
+                feed(w,lane,sign,STOCK);
+            }
+            for(int i=0;i<100;i++) w.tickInterlocked();
+            for (var o:w.drainOutputs()) { grade(o); check(exits.remove(o.location().pos()),"duplicate"); }
+            check(exits.isEmpty(),"lost plate");
+            for (Nip n:w.nips()) feed(w,Lane.of(n),w.forwardFeedSign(n),STOCK);
+            w.remove(ROOT);w.commit();
+            check(w.drainOutputs().size()==4 && w.lanes().isEmpty(),"cross refund");
+        });
+        run("shared-exit", () -> {
+            Workshop w=new Workshop();
+            for(int sign:new int[]{1,-1}) rolls(w,ROOT.offset(Z,sign),.49,-3*sign,40000,false);
+            for(int sign:new int[]{1,-1}) feed(w,ENTRY.next(sign),-sign,STOCK);
+            for(int i=0;i<100;i++) w.tickInterlocked(java.util.Set.of(),java.util.Set.of(),(a,b,d,s,p)->false);
+            check(w.pendingOutputs().isEmpty(),"through wall");
+            w.tick(); grade(only(w)); w.tick(); grade(only(w));
+        });
         run("contested", Regression::contested);
         run("repeatable-trace", () -> {
             String trace = Replay.trace(false);

@@ -74,13 +74,13 @@ public final class GoggleOverlay {
                 var center=Vec3.atCenterOf(path.anchor().subtract(o.target())).add(normal.scale(.5));
                 var feed=unit(path.feed());
                 int color=path.blocked()?BAD:FLOW;
-                var inlet=path.anchor().relative(path.feed().getOpposite()).subtract(o.target());
+                var inlet=path.inlet().subtract(o.target());
                 box(pose,lines,inlet,0xff72caff);
                 var tip=center.add(feed.scale(1.37));
                 line(pose,lines,center.subtract(feed.scale(1.37)),tip,color);
                 head(pose,lines,tip,feed,normal,color);
                 head(pose,lines,center.subtract(feed.scale(.72)),feed,normal,color);
-                box(pose,lines,path.anchor().relative(path.feed()).subtract(o.target()),color);
+                box(pose,lines,path.outlet().subtract(o.target()),color);
             }
         }
         pose.popPose();

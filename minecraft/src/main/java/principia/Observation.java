@@ -27,7 +27,7 @@ import static principia.Goggles.Module.*;
 record Observation(ResourceLocation dimension, BlockPos target, int mask, List<Row> rows,
                    Direction rotation, Path path) implements CustomPacketPayload {
     record Row(int color,String text) {}
-    record Path(BlockPos anchor,Direction normal,Direction feed,boolean blocked,BlockPos support) {}
+    record Path(BlockPos anchor,Direction normal,Direction feed,BlockPos inlet,BlockPos outlet,boolean blocked,BlockPos support) {}
     private static final int ALERT=0xffff9077;
     private static final Type<Observation> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath(Principia.ID,"observation"));
     static final StreamCodec<FriendlyByteBuf,Observation> CODEC=StreamCodec.of((b,o)->{
@@ -36,14 +36,14 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
         b.writeNullable(o.rotation,FriendlyByteBuf::writeEnum);
         b.writeNullable(o.path,(buf,p)->{
             buf.writeBlockPos(p.anchor); buf.writeEnum(p.normal);
-            buf.writeNullable(p.feed,FriendlyByteBuf::writeEnum); buf.writeBoolean(p.blocked);
+            buf.writeNullable(p.feed,FriendlyByteBuf::writeEnum); buf.writeBlockPos(p.inlet); buf.writeBlockPos(p.outlet); buf.writeBoolean(p.blocked);
             buf.writeNullable(p.support,(out,pos)->out.writeBlockPos(pos));
         });
     },b->new Observation(b.readResourceLocation(),b.readBlockPos(),b.readUnsignedByte(),
         b.readCollection(FriendlyByteBuf.limitValue(ArrayList::new,16),buf->new Row(buf.readInt(),buf.readUtf(128))),
         b.readNullable(buf->buf.readEnum(Direction.class)),
         b.readNullable(buf->new Path(buf.readBlockPos(),buf.readEnum(Direction.class),
-            buf.readNullable(in->in.readEnum(Direction.class)),buf.readBoolean(),buf.readNullable(in->in.readBlockPos())))));
+            buf.readNullable(in->in.readEnum(Direction.class)),buf.readBlockPos(),buf.readBlockPos(),buf.readBoolean(),buf.readNullable(in->in.readBlockPos())))));
     @Override public Type<Observation> type() { return TYPE; }
 
     // Client main thread only. Never retain a disconnected player or load client classes on the server.
@@ -53,7 +53,7 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
     private static net.minecraft.world.item.component.ItemContainerContents knownContents;
     private static int knownMask;
     static void register(RegisterPayloadHandlersEvent event) {
-        event.registrar("1").playToClient(TYPE,CODEC,(o,ctx)->{
+        event.registrar("2").playToClient(TYPE,CODEC,(o,ctx)->{
             viewer=new WeakReference<>(ctx.player()); received=ctx.player().tickCount; latest=o;
         });
     }
@@ -151,16 +151,18 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
         }
         boolean blocked=pending || reading.state()==Workshop.State.OUTPUT_BLOCKED;
         Direction feed=direction(nip.feedAxis(),sign);
+        BlockPos inlet=block(nip.anchor()), exit=inlet;
         if (feed!=null) {
-            rows.add(new Row(PATH.color,(c.auto?"自动":"手动")+"入口 "+(sign>0?"-":"+")+nip.feedAxis()+"  "+block(lane.next(-sign).pos()).toShortString()));
-            Lane next=lane.next(sign);
-            BlockPos exit=block(next.pos());
-            boolean downstream=w.read(next).isPresent();
+            inlet=block(w.port(lane,-sign).pos());
+            rows.add(new Row(PATH.color,(c.auto?"自动":"手动")+"入口 "+(sign>0?"-":"+")+nip.feedAxis()+"  "+inlet.toShortString()));
+            Lane next=w.port(lane,sign);
+            exit=block(next.pos());
+            boolean downstream=w.receiver(lane,sign)!=null;
             boolean loaded=level.isInWorldBounds(exit) && level.hasChunkAt(exit);
             blocked |= !downstream && (!loaded || !level.isEmptyBlock(exit));
             String label=!loaded?"出口不可用":blocked?"出口受阻":downstream?"下游":"出口";
             rows.add(new Row(blocked?ALERT:PATH.color,label+" "+(sign>0?"+":"-")+nip.feedAxis()+"  "+exit.toShortString()));
         }
-        return new Path(block(nip.anchor()),direction(nip.normal(),1),feed,blocked,support);
+        return new Path(block(nip.anchor()),direction(nip.normal(),1),feed,inlet,exit,blocked,support);
     }
 }
