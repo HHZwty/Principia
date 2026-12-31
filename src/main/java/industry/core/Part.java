@@ -7,7 +7,15 @@ import java.util.Objects;
  * 单位依次为 kg·m²、N·m·s/rad、齿数、m、rad/s、N·m。工厂方法里的数值是游戏初值。
  */
 public record Part(Kind kind, Axis axis, double inertia, double drag, int teeth,
-                   double radius, double targetSpeed, double maxTorque) implements IndustrialModule {
+                   double radius, double targetSpeed, double maxTorque, int beltLinks) implements IndustrialModule {
+    /** Pulleys expose a belt port only where a strap was fastened. */
+    public static final int NEGATIVE = 1, POSITIVE = 2, BOTH = NEGATIVE | POSITIVE;
+
+    public Part(Kind kind, Axis axis, double inertia, double drag, int teeth,
+                double radius, double targetSpeed, double maxTorque) {
+        this(kind,axis,inertia,drag,teeth,radius,targetSpeed,maxTorque,0);
+    }
+
     private static final Port.Signal SPEED = new Port.Signal(
             Port.Quantity.ANGULAR_SPEED, Port.Direction.OUT, 0);
     private static final Port.Rotation[] AXLES = {
@@ -19,11 +27,15 @@ public record Part(Kind kind, Axis axis, double inertia, double drag, int teeth,
     @Override
     public Port port(Axis normal, int side, Port.Domain domain) {
         if (kind == Kind.FRAME) return null;
+        if (kind == Kind.DRIVE_BELT && normal == axis) return null;
         if (domain == Port.Domain.SIGNAL) return normal == axis ? SPEED : null;
         if (domain != Port.Domain.ROTATION) return null;
         if (normal == axis) return AXLES[axis.ordinal()];
         if (kind == Kind.FINE_GEAR) return new Port.Rotation(axis, Port.Geometry.FINE_PITCH, teeth);
         if (kind == Kind.GEAR) return new Port.Rotation(axis, Port.Geometry.PITCH_CONTACT, teeth);
+        if (normal != Axis.Y && (kind == Kind.DRIVE_BELT ||
+                (beltLinks & (side < 0 ? NEGATIVE : POSITIVE)) != 0))
+            return new Port.Rotation(axis, Port.Geometry.DRIVE_BELT, radius);
         if (kind == Kind.BELT && normal != Axis.Y)
             return new Port.Rotation(axis, Port.Geometry.BELT_SURFACE, radius);
         return null;
@@ -48,9 +60,12 @@ public record Part(Kind kind, Axis axis, double inertia, double drag, int teeth,
         if (!validTeeth) {
             throw new IllegalArgumentException("普通齿轮为 1~79 齿，细齿轮为 30 或 60 齿");
         }
-        boolean horizontal = kind == Kind.BELT || kind == Kind.SHEAR || kind == Kind.SHEAR_FEED || kind == Kind.KNIFE_ROTOR;
+        if (beltLinks < 0 || beltLinks > BOTH || (kind != Kind.PULLEY && beltLinks != 0))
+            throw new IllegalArgumentException("Invalid pulley connections");
+        boolean horizontal = kind == Kind.PULLEY || kind == Kind.DRIVE_BELT
+                || kind == Kind.BELT || kind == Kind.SHEAR || kind == Kind.SHEAR_FEED || kind == Kind.KNIFE_ROTOR;
         if (horizontal && axis == Axis.Y) {
-            throw new IllegalArgumentException("输送带和剪板机要求水平辊轴");
+            throw new IllegalArgumentException("带传动、输送带和剪板机要求水平轴");
         }
         boolean surface = kind == Kind.SMOOTH_ROLL || kind == Kind.TOOTHED_ROLL || horizontal;
         if (surface ? !(radius > 0 && radius <= 0.5) : radius != 0) {
@@ -67,7 +82,7 @@ public record Part(Kind kind, Axis axis, double inertia, double drag, int teeth,
             case FINE_GEAR -> 30.0 / (teeth/90.0);
             case KNIFE_ROTOR -> 10.0 / radius;
             case FLYWHEEL -> 10.0 / .45; // cast rim
-            case BELT -> 6.0 / radius;   // flexible belt
+            case BELT, PULLEY, DRIVE_BELT -> 6.0 / radius;   // flexible belt
             case SHEAR, SHEAR_FEED -> 2.0 / radius;  // feed rolls
             case SMOOTH_ROLL, TOOTHED_ROLL -> 30.0 / radius;
             case MOTOR, SHAFT, BEARING -> 30.0 / .125;
@@ -81,6 +96,16 @@ public record Part(Kind kind, Axis axis, double inertia, double drag, int teeth,
     /** 无需电网的实验动力源。负速度反转，零扭矩断开动力。 */
     public static Part motor(Axis axis, double targetSpeed, double maxTorque) {
         return new Part(Kind.MOTOR, axis, 25, 0.2, 0, 0, targetSpeed, maxTorque);
+    }
+
+    public static Part pulley(Axis axis, double radius, int links) {
+        return new Part(Kind.PULLEY,axis,64*radius*radius,.06,0,radius,0,0,links);
+    }
+
+    /** One metre of belt, referenced to a virtual 250 mm radius. The radius cancels
+     * between consecutive ratios; there is no physical axle or material station here. */
+    public static Part driveBelt(Axis axis) {
+        return new Part(Kind.DRIVE_BELT,axis,.125,.005,0,.25,0,0);
     }
 
     public static Part shaft(Axis axis) {

@@ -110,10 +110,17 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
                 case SHAFT -> "传动轴";
                 case BEARING -> "轴承";
                 case MECHANICAL_SHEAR -> "机械剪板机";
+                case SMALL_PULLEY, PULLEY, LARGE_PULLEY -> fmt("带轮 Ø%.0f mm · %d 侧",part.radius()*2000,Integer.bitCount(part.beltLinks()));
+                case DRIVE_BELT -> "动力皮带 · 不运料";
                 case BELT -> "机械输送带";
                 case FRAME -> "支撑机架";
             };
-            rows.add(new Row(IDENTITY.color,frame ? spec : spec+"  /  "+part.axis()+" 轴",spec,1));
+            rows.add(new Row(IDENTITY.color,frame || b.type==ComponentType.DRIVE_BELT ? spec : spec+"  /  "+part.axis()+" 轴",spec,1));
+        }
+        if (b.type==ComponentType.DRIVE_BELT) {
+            if (MOTION.in(mask)) rows.add(new Row(MOTION.color,fmt("带速 %.3f m/s",Math.abs(w.speed(p))*part.radius())));
+            if (PATH.in(mask) || DRIVE.in(mask)) rows.add(new Row(PATH.color,w.locked(p) ? "传动锁死" : w.powered(p) ? "已接动力 · 查看带轮读数" : "未接动力"));
+            return new Observation(level.dimension().location(),at,mask,List.copyOf(rows),null,null);
         }
         if (frame) {
             if (PATH.in(mask) || rows.isEmpty()) rows.add(new Row(PATH.in(mask)?PATH.color:0xffa8bfcb,"静态支撑 · 无转轴"));
@@ -124,6 +131,7 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
                 rows.add(new Row(MOTION.color,fmt("%+.1f RPM  /  %+.2f rad/s",omega*30/Math.PI,omega),fmt("%+.1f RPM",omega*30/Math.PI),3));
                 if (part.radius()>0) {
                     String label=switch (b.type) {
+                        case SMALL_PULLEY, PULLEY, LARGE_PULLEY -> "轮缘线速";
                         case BELT -> "带速";
                         case SHEAR_FEED, MECHANICAL_SHEAR -> "送料";
                         case KNIFE_ROTOR -> "刀尖";
@@ -150,7 +158,7 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
         });
         Path path=null;
         if (PATH.in(mask) && !frame) {
-            if (w.locked(p)) rows.add(new Row(ALERT,"传动锁死 · 检查齿轮闭环"));
+            if (w.locked(p)) rows.add(new Row(ALERT,"传动锁死 · 检查传动比闭环"));
             if (part.isRoll()) path=inspect(level,data,w,hit,rows);
             else if (b.type.horizontalFeed()) path=belt(level,w,p,rows);
             else if (!w.locked(p)) rows.add(w.powered(p) ? new Row(PATH.color,"传动链 · 已接动力") : new Row(ALERT,"传动链 · 未接动力"));

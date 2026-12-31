@@ -7,17 +7,22 @@ import net.neoforged.neoforge.registries.DeferredBlock;
 
 enum ComponentType {
     MOTOR, FRAME, BEARING, SHAFT, GEAR_20, GEAR_40, GEAR_60, FLYWHEEL, ROLL, BELT, MECHANICAL_SHEAR,
-    SHEAR_FEED, KNIFE_ROTOR, FINE_GEAR_30, FINE_GEAR_60;
+    SHEAR_FEED, KNIFE_ROTOR, FINE_GEAR_30, FINE_GEAR_60,
+    SMALL_PULLEY, PULLEY, LARGE_PULLEY, DRIVE_BELT;
     DeferredBlock<MachineBlock> block;
     String id() { return name().toLowerCase(Locale.ROOT); }
+    boolean pulley() { return this==SMALL_PULLEY || this==PULLEY || this==LARGE_PULLEY; }
     boolean cutter() { return this==MECHANICAL_SHEAR || this==SHEAR_FEED || this==KNIFE_ROTOR; }
     boolean horizontalFeed() { return this==BELT || this==MECHANICAL_SHEAR || this==SHEAR_FEED; }
-    boolean moving() { return this != FRAME && this != MOTOR && this != BEARING; }
+    boolean moving() { return this != DRIVE_BELT && this != FRAME && this != MOTOR && this != BEARING; }
     Part part(Axis axis, int setting) {
         return switch (this) {
             case FRAME -> Part.frame();
             case MOTOR -> Part.motor(axis, 3, switch (setting) { case 1 -> 10000; case 2 -> 60000; default -> 40000; });
             case BEARING -> Part.bearing(axis);
+            case SMALL_PULLEY, PULLEY, LARGE_PULLEY -> Part.pulley(axis==Axis.Y ? Axis.X : axis,
+                    this==SMALL_PULLEY ? .125 : this==PULLEY ? .25 : .375,setting);
+            case DRIVE_BELT -> Part.driveBelt(axis==Axis.Y ? Axis.X : axis);
             case SHAFT -> Part.shaft(axis);
             case GEAR_20 -> Part.gear(axis, 20);
             case GEAR_40 -> Part.gear(axis, 40);

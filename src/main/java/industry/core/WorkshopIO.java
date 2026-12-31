@@ -53,7 +53,8 @@ final class WorkshopIO {
         }
         void part(Part p) throws IOException {
             writeUTF(p.kind().name()); writeUTF(p.axis().name()); writeDouble(p.inertia());
-            writeDouble(p.drag()); writeInt(p.teeth()); writeDouble(p.radius());
+            // Keep the v1 layout: the integer slot is specific to the part kind.
+            writeDouble(p.drag()); writeInt(p.kind()==Kind.PULLEY ? p.beltLinks() : p.teeth()); writeDouble(p.radius());
             writeDouble(p.targetSpeed()); writeDouble(p.maxTorque());
         }
         void catalog(ProductCatalog c) throws IOException {
@@ -96,8 +97,12 @@ final class WorkshopIO {
             return new Workpiece(material(),readDouble(),readDouble(),readDouble(),readDouble());
         }
         Part part() throws IOException {
-            return new Part(Kind.valueOf(readUTF()),Axis.valueOf(readUTF()),readDouble(),
-                    readDouble(),readInt(),readDouble(),readDouble(),readDouble());
+            Kind kind=Kind.valueOf(readUTF());
+            Axis axis=Axis.valueOf(readUTF());
+            double inertia=readDouble(), drag=readDouble();
+            int config=readInt();
+            return new Part(kind,axis,inertia,drag,kind==Kind.PULLEY ? 0 : config,
+                    readDouble(),readDouble(),readDouble(),kind==Kind.PULLEY ? config : 0);
         }
         ProductCatalog catalog() throws IOException {
             var rules = new ArrayList<Spec>();

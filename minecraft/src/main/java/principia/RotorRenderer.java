@@ -20,7 +20,13 @@ public final class RotorRenderer implements BlockEntityRenderer<Rotor> {
     private final EntityRenderDispatcher entities;
     private final java.util.Map<net.minecraft.world.level.block.Block, ItemStack> models = new java.util.HashMap<>();
     private RotorRenderer(ItemRenderer items, EntityRenderDispatcher entities) { this.items = items; this.entities = entities; }
-    @Override public AABB getRenderBoundingBox(Rotor rotor) { return new AABB(rotor.getBlockPos()).inflate(1); }
+    @Override public AABB getRenderBoundingBox(Rotor rotor) {
+        var bounds=new AABB(rotor.getBlockPos()).inflate(1);
+        var state=rotor.getBlockState();
+        if (!BeltRenderer.outgoing(state)) return bounds;
+        return state.getValue(MachineBlock.AXIS)==net.minecraft.core.Direction.Axis.X
+                ? bounds.expandTowards(0,0,15) : bounds.expandTowards(15,0,0);
+    }
     @SubscribeEvent public static void register(EntityRenderersEvent.RegisterRenderers event) {
         event.registerBlockEntityRenderer(Principia.ROTOR.get(), ctx -> new RotorRenderer(ctx.getItemRenderer(),ctx.getEntityRenderer()));
     }
@@ -43,6 +49,10 @@ public final class RotorRenderer implements BlockEntityRenderer<Rotor> {
         pose.mulPose(Axis.YP.rotation((float)rotor.phase(partial)));
         items.renderStatic(models.computeIfAbsent(b,ItemStack::new), ItemDisplayContext.NONE, light, overlay,pose,buffers,rotor.getLevel(),0);
         pose.popPose();
+        if (b.type.pulley()) {
+            BeltRenderer.render(rotor,partial,pose,buffers,light,overlay);
+            return;
+        }
         if (rotor.indicator == 0) return;
         var axis=state.getValue(MachineBlock.AXIS);
         if (b.type==ComponentType.SHEAR_FEED) {

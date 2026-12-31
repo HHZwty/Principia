@@ -258,7 +258,8 @@ public final class Workshop {
             Part old = part == null ? parts.remove(pos) : parts.put(pos,part);
             if (Objects.equals(old,part)) continue;
             if ((old == null && isolatedFrame(pos,part)) || (part == null && isolatedFrame(pos,old))) continue;
-            if (old != null && !(part != null && old.kind()==Kind.MOTOR && part.kind()==Kind.MOTOR
+            if (old != null && !(part != null && old.kind()==part.kind()
+                    && (old.kind()==Kind.MOTOR || old.kind()==Kind.PULLEY && old.radius()==part.radius())
                     && old.axis()==part.axis() && old.inertia()==part.inertia())) replaced.add(pos);
             changed.add(pos);
             geometry |= affectsGeometry(old) || affectsGeometry(part);

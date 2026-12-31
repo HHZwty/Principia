@@ -132,6 +132,25 @@ for i, lamp in enumerate(('signal','dim','boost')):
     box([5,7,-.05],[11,9,16.05],lamp); box([-.05,7,5],[16.05,9,11],lamp)
     cylinder(5,.15,15.85,'stripe'); box([5,0,5],[11,16,11],'iron'); finish(['motor','motor_low','motor_boost'][i])
 
+# Grooved pulleys. Flanges leave the centre free for two open belt runs.
+for name,radius in [('small_pulley',2),('pulley',4),('large_pulley',6)]:
+    box([6.6,0,6.6],[9.4,16,9.4],'iron')
+    cylinder(radius-.12,5,11,'dark')
+    for y in (4,10.9):
+        cylinder(radius+.55,y,y+1.1,'teal')
+        cylinder(radius*.66,y-.12,y+1.22,'slate')
+        box([7.45,y-.2,8-radius-.35],[8.55,y+1.3,7.65],'signal')
+    cylinder(1.7,3.2,12.8,'brass')
+    finish(name)
+# Only the end pulley renders the actual belt; keep a particle model for breaking it.
+for y in (3,12): box([5,y,0],[11,y+1,16],'dark')
+finish('drive_belt')
+im=Image.new('RGB',(16,16),'#222934'); d=ImageDraw.Draw(im)
+for x in (0,1,14,15): d.line((x,0,x,15),'#74452c' if x in (0,15) else '#dc9041')
+for y in (2,6,10,14): d.line((2,y,13,y),'#344351')
+d.rectangle((2,7,13,8),'#a77244'); d.line((5,7,10,7),'#f1c570')
+png('block/drive_strap',im)
+
 names={'mill_plan':('试验轧机搭建图','Rolling Mill Plan'),'wrench':('观察扳手','Inspection Wrench'),
  'engineer_goggles':('工程师护目镜',"Engineer's Goggles"),
  'identification_module':('基础识别模块','Identification Module'),
@@ -145,6 +164,12 @@ names={'mill_plan':('试验轧机搭建图','Rolling Mill Plan'),'wrench':('观�
  'long_steel_plate':('长钢板','Long Steel Plate'), 'workpiece':('中间产物','Industrial Workpiece'),
  'hot_billet':('热钢坯 · 25 mm','Hot Steel Billet · 25 mm'),'steel_plate_20mm':('长厚钢板 · 20 mm','Long Steel Plate · 20 mm'),
  'steel_plate_10mm':('长钢板 · 10 mm','Long Steel Plate · 10 mm'),'motor':('创造动力源','Creative Motor'),
+ 'small_pulley':('小带轮 · Ø250 mm','Small Pulley · Ø250 mm'),
+ 'pulley':('标准带轮 · Ø500 mm','Standard Pulley · Ø500 mm'),
+ 'large_pulley':('大带轮 · Ø750 mm','Large Pulley · Ø750 mm'),
+ 'drive_belt':('动力皮带段','Drive Belt Span'),
+ 'transmission_belt':('传动皮带','Transmission Belt'),
+ 'tandem_plan':('三机架轧制搭建图','Three-Stand Rolling Line Plan'),
  'rotary_shear_plan':('标准旋剪搭建图','Rotary Shear Plan'),
  'shear_feed':('旋剪送料辊','Shear Feed Roll'),'knife_rotor':('旋剪刀轴','Knife Rotor'),
  'fine_gear_30':('30 齿细齿轮','30-Tooth Fine Gear'),'fine_gear_60':('60 齿细齿轮','60-Tooth Fine Gear'),
@@ -162,6 +187,7 @@ for name in names:
                 key='axis='+axis+(f',power_setting={i}' if name=='motor' else '')
                 variants[key]={'model':'principia:block/'+name+suffix,**transform}
         save('blockstates/'+name+'.json',{'variants':variants})
+        if name=='drive_belt': continue
         save('models/item/'+name+'.json',{'parent':'principia:block/'+name,'display':{'gui':{'rotation':[40,35,0],'translation':[0,0,0],'scale':[.56]*3 if name in ('gear_60','fine_gear_60') else [.66]*3}}})
     else:
         model={'parent':'minecraft:item/'+('handheld' if name=='wrench' else 'generated'),'textures':{'layer0':'principia:item/'+name}}
@@ -183,6 +209,15 @@ d.rectangle((0,1,2,14),'#d59a56',ink); d.rectangle((13,1,15,14),'#f2c67b',ink); 
 d.rectangle((3,3,12,12),'#185554');d.ellipse((5,4,10,9),'#da733e',ink)
 d.line((7,6,10,9),'#fff6da',2);d.line((4,11,11,11),'#75e6cf',2)
 png('item/rotary_shear_plan',im)
+d.rectangle((3,3,12,12),'#124660');d.line((3,8,12,8),'#f2ab47')
+for x in (3,7,11):
+    for y in (4,9): d.rectangle((x,y,x+1,y+2),'#94fff5')
+png('item/tandem_plan',im)
+im,d=icon(); d.rounded_rectangle((0,3,15,13),5,'#303b48',ink)
+d.rounded_rectangle((1,4,14,12),4,outline='#db8c45')
+d.rounded_rectangle((3,6,12,10),2,ink+'00',ink)
+d.rectangle((6,3,8,5),'#edb85c',ink);d.line((3,12,10,12),'#906341')
+png('item/transmission_belt',im)
 im,d=icon(); d.line((2,13,11,4),ink,5); d.line((2,13,11,4),'#e6ac59',3); d.line((3,13,11,5),'#8a5031'); d.ellipse((0,10,5,15),'#ba743a',ink);d.rectangle((2,12,3,13),ink)
 d.polygon([(7,6),(7,3),(10,0),(12,0),(10,3),(12,5),(15,2),(15,6),(12,8),(9,8)],'#baced2',ink);d.line((8,5,10,7),'#627789',2);d.point((8,7),'#73ffff');png('item/wrench',im)
 for name,h,top,side,edge in [('rolled_steel',2,'#76c7c4','#366776','#d6fffb'),('hot_billet',4,'#fa9939','#bc472b','#ffe37a'),('cut_steel_plate_20mm',2,'#acbfce','#567286','#e1f3f7'),('cut_steel_plate_10mm',1,'#95b6bd','#486379','#d3fafa')]:

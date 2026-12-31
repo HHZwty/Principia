@@ -109,6 +109,121 @@ public final class MillTest {
         } catch(ReflectiveOperationException ex) { throw new IllegalStateException(ex); }
         finally { buf.release(); }
     }
+    // The client animation samples individual rotors at different ticks during acceleration.
+    // Compare both shaft velocities on the same solver step instead.
+    private static double shaftSpeed(ServerLevel level,BlockPos at) {
+        try {
+            var data=Class.forName("principia.FactoryData");
+            var of=data.getDeclaredMethod("of",ServerLevel.class);
+            var lookup=data.getDeclaredMethod("lookup",BlockPos.class);
+            var pos=data.getDeclaredMethod("pos",BlockPos.class);
+            of.setAccessible(true); lookup.setAccessible(true); pos.setAccessible(true);
+            Object workshop=lookup.invoke(of.invoke(null,level),at);
+            return (double)workshop.getClass().getMethod("speed",pos.getReturnType()).invoke(workshop,pos.invoke(null,at));
+        } catch (ReflectiveOperationException ex) { throw new IllegalStateException(ex); }
+    }
+    private static void strap(net.minecraft.server.level.ServerPlayer p,BlockPos a,BlockPos b) {
+        p.setShiftKeyDown(false);
+        p.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(item("transmission_belt")));
+        for (BlockPos pos:new BlockPos[]{a,b}) {
+            var hit=new BlockHitResult(Vec3.atCenterOf(pos),Direction.UP,pos,false);
+            p.gameMode.useItemOn(p,p.serverLevel(),p.getMainHandItem(),InteractionHand.MAIN_HAND,hit);
+        }
+    }
+    @GameTest(template="empty",templateNamespace="principia_test",timeoutTicks=1080)
+    public static void tandem(GameTestHelper h) {
+        var level=h.getLevel();
+        var p=h.makeMockServerPlayerInLevel();
+        p.setGameMode(GameType.CREATIVE);
+        var site=h.absolutePos(new BlockPos(7,3,7));
+        var cp=new ChunkPos(site);
+        var root=new BlockPos(Math.clamp(site.getX(),cp.getMinBlockX()+2,cp.getMaxBlockX()-3),
+                site.getY()+1,Math.clamp(site.getZ(),cp.getMinBlockZ()+1,cp.getMaxBlockZ()-5));
+        var first=root.east(2);
+        var last=first.south(4);
+        p.setPos(root.getX()+.5,root.getY(),root.getZ()-3.5);
+        level.setBlockAndUpdate(root.below(2),Blocks.STONE.defaultBlockState());
+        level.setBlockAndUpdate(last,Blocks.STONE.defaultBlockState());
+        use(p,root.below(2),"tandem_plan",false);
+        h.assertTrue(level.isEmptyBlock(root),"Obstructed plan left partial mill");
+        level.removeBlock(last,false);
+        use(p,root.below(2),"tandem_plan",false);
+        p.getInventory().clearContent();
+        var cap=net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK;
+        h.runAtTickTime(15,()->{
+            for (int i=0;i<3;i++) {
+                var mill=root.south(2*i);
+                h.assertTrue(speed(level,mill)>0 && speed(level,mill.above())== -speed(level,mill),"Stand rotation "+i);
+                h.assertTrue(observe(h,level,mill,0,8).contains((20-5*i)+".0 mm"),"Stand gap "+i);
+            }
+            h.assertTrue(level.getCapability(cap,first,Direction.NORTH)==null,"Pulley accepted material");
+            h.assertTrue(observe(h,level,first.south(),0,15).contains("Ø500 mm"),"Missing pulley telemetry");
+            strap(p,last,last.north());
+        });
+        h.runAtTickTime(30,()->{
+            h.assertTrue(speed(level,first)>0 && speed(level,last)==0,"Adjacent bare rims transmitted power");
+            strap(p,first,last);
+        });
+        h.runAtTickTime(48,()->{
+            h.assertTrue(speed(level,last)>0,"Takeoff did not reconnect");
+            var stock=new net.minecraft.world.entity.item.ItemEntity(level,root.getX()+.5,root.getY()+.1,root.getZ()-.5,
+                    new ItemStack(item("hot_billet"),6));
+            stock.setDeltaMovement(0,0,0);
+            level.addFreshEntity(stock);
+        });
+        h.runAtTickTime(840,()->{
+            h.assertTrue(drops(level,root.south(5),"steel_plate_10mm")==6 && drops(level,root,"hot_billet")==0,
+                    "Expected six whole 2500 mm plates, received "+drops(level,root.south(5),"steel_plate_10mm"));
+            for (int i=1;i<=4;i++) level.removeBlock(first.south(i),false);
+            level.setBlockAndUpdate(last,net.minecraft.world.level.block.Block.byItem(item("small_pulley")).defaultBlockState());
+            level.setBlockAndUpdate(first.south(2),Blocks.STONE.defaultBlockState());
+            strap(p,first,last);
+            h.assertTrue(level.isEmptyBlock(first.south()) && level.isEmptyBlock(last.north()),"Obstructed belt partially built");
+            level.removeBlock(first.south(2),false);
+            strap(p,first,last);
+        });
+        h.runAtTickTime(874,()->{
+            h.assertTrue(shaftSpeed(level,first)>0 && Math.abs(shaftSpeed(level,last)-2*shaftSpeed(level,first))<1e-9,"Wrong open belt ratio");
+            h.assertTrue(level.getCapability(cap,first.south(),Direction.NORTH)==null &&
+                    observe(h,level,first.south(),0,15).contains("带速"),"Unexpected span capability");
+            level.removeBlock(first.south(2),false);
+            h.assertTrue(level.isEmptyBlock(first.south()) && level.isEmptyBlock(last.north()),"Floating belt after break");
+        });
+        h.runAtTickTime(880,()->{
+            h.assertTrue(speed(level,last)==0 && speed(level,first)>0,"Broken span still transmits");
+            strap(p,last,first);
+            level.removeBlock(last,false);
+            h.assertTrue(level.isEmptyBlock(first.south()) && level.isEmptyBlock(last.north()),"Dangling after wheel removal");
+            String pass=System.getProperty("principia.test.restart", "");
+            if (!pass.isEmpty()) {
+                var store=new BlockPos(Integer.getInteger("principia.test.x",8),34,Integer.getInteger("principia.test.z",8));
+                level.getChunkAt(store);
+                if (pass.equals("write")) {
+                    for (int i=0;i<=3;i++) h.assertTrue(level.isEmptyBlock(store.south(i)),"Occupied belt fixture");
+                    h.assertTrue(level.isEmptyBlock(store.west()),"Occupied motor fixture");
+                    level.setBlockAndUpdate(store.west(),net.minecraft.world.level.block.Block.byItem(item("motor")).defaultBlockState());
+                    level.setBlockAndUpdate(store,net.minecraft.world.level.block.Block.byItem(item("large_pulley")).defaultBlockState());
+                    level.setBlockAndUpdate(store.south(3),net.minecraft.world.level.block.Block.byItem(item("small_pulley")).defaultBlockState());
+                    strap(p,store,store.south(3));
+                }
+            }
+        });
+        h.runAtTickTime(905,()->{
+            String pass=System.getProperty("principia.test.restart", "");
+            if (!pass.isEmpty()) {
+                var store=new BlockPos(Integer.getInteger("principia.test.x",8),34,Integer.getInteger("principia.test.z",8));
+                level.getChunkAt(store);
+                h.assertTrue(shaftSpeed(level,store)>0 && Math.abs(shaftSpeed(level,store.south(3))-3*shaftSpeed(level,store))<1e-9,"Belt restart "+pass);
+                if (pass.equals("read")) {
+                    level.removeBlock(store,false); level.removeBlock(store.west(),false); level.removeBlock(store.south(3),false);
+                }
+                System.out.println("PRINCIPIA RESTART: belt ratio 3:1 "+pass);
+            }
+            System.out.println("PRINCIPIA TANDEM: six whole plates, strap toggle, ratio and disconnection passed");
+            h.succeed();
+        });
+    }
+
     @GameTest(template="empty",templateNamespace="principia_test",timeoutTicks=530)
     public static void cutter(GameTestHelper h) {
         var level=h.getLevel();

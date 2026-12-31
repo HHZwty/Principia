@@ -21,7 +21,7 @@ import static principia.ComponentType.*;
 import static principia.FactoryData.*;
 
 final class MillTool extends Item {
-    enum Mode { BUILD, ROTARY_PLAN, INSPECT, FEED, SHEAR }
+    enum Mode { BUILD, TANDEM_PLAN, ROTARY_PLAN, INSPECT, FEED, SHEAR }
     private final Mode mode;
     @Override public Component getName(ItemStack stack) {
         if (mode!=Mode.FEED) return super.getName(stack);
@@ -32,6 +32,11 @@ final class MillTool extends Item {
     }
     @Override public void appendHoverText(ItemStack stack, TooltipContext context, java.util.List<Component> lines,
                                            net.minecraft.world.item.TooltipFlag flag) {
+        if (mode==Mode.TANDEM_PLAN) {
+            lines.add(Component.literal("右键平地 · 6 × 7 × 4 · 北进南出 · 自动接料"));
+            lines.add(Component.literal("单动力源 · 25 → 20 → 15 → 10 mm · 整件交接").withStyle(net.minecraft.ChatFormatting.AQUA));
+            return;
+        }
         if (mode==Mode.ROTARY_PLAN) {
             lines.add(Component.literal("右键平地 · 5 × 3 × 2 · 下送料，上刀轴 · 同速 500 mm"));
             lines.add(Component.literal("整对换为细齿轮：下 60，上 30 → 250 mm").withStyle(net.minecraft.ChatFormatting.AQUA));
@@ -70,11 +75,14 @@ final class MillTool extends Item {
         Player player = ctx.getPlayer();
         BlockPos p = ctx.getClickedPos();
         BlockState state = ctx.getLevel().getBlockState(p);
-        boolean plan=mode==Mode.BUILD || mode==Mode.ROTARY_PLAN;
+        boolean plan=mode==Mode.TANDEM_PLAN || mode==Mode.BUILD || mode==Mode.ROTARY_PLAN;
         if (mode==Mode.SHEAR || player == null || (!plan && !(state.getBlock() instanceof MachineBlock))) return InteractionResult.PASS;
         if (!(ctx.getLevel() instanceof ServerLevel level)) return InteractionResult.SUCCESS;
         if (!player.isCreative()) {
             say(player,"试玩工具仅供创造模式使用。");
+        } else if (mode==Mode.TANDEM_PLAN) {
+            if (ctx.getClickedFace()==Direction.UP) TandemPlan.build(level,p.above(),player);
+            else say(player,"请右键平地的上表面，预留 6 × 7 × 4 格空气。");
         } else if (plan) {
             if (ctx.getClickedFace() == Direction.UP) build(level,p.above(),player,mode==Mode.ROTARY_PLAN);
             else say(player,"请右键平地的上表面，预留 5 × 3 × 2 格空气。");
@@ -169,6 +177,12 @@ final class MillTool extends Item {
             return;
         }
         double omega = w.speed(pos(p));
+        if (b.type==DRIVE_BELT) {
+            say(player,"动力皮带 · 带速 %.3f m/s · 仅传递动力，不运料",Math.abs(omega)*b.part(state).radius());
+            return;
+        }
+        if (b.type.pulley()) say(player,"带轮 Ø%.0f mm · 轮缘 %.3f m/s · 已接 %d 侧",
+                b.part(state).radius()*2000,Math.abs(omega)*b.part(state).radius(),Integer.bitCount(b.part(state).beltLinks()));
         say(player,"%s 轴  |  %+.2f rad/s  ·  %+.1f RPM  |  %s  |  本区块待领 %d 件",
                 state.getValue(MachineBlock.AXIS),omega,omega*30/Math.PI,w.locked(pos(p))?"§c锁死§f":"未锁定",w.pendingOutputs().size());
         w.rating(pos(p)).ifPresent(r->{

@@ -42,7 +42,7 @@ public sealed interface Connection {
                         ? -x.size()/y.size() : 0;
                 case FINE_PITCH -> x.axis() != normal && x.size()+y.size() == 90
                         ? -x.size()/y.size() : 0;
-                case BELT_SURFACE -> normal != Axis.Y && normal != x.axis() ? x.size()/y.size() : 0;
+                case BELT_SURFACE, DRIVE_BELT -> normal != Axis.Y && normal != x.axis() ? x.size()/y.size() : 0;
                 default -> 0;
             };
             return Drive.compile(ratio);

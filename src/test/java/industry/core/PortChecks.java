@@ -37,6 +37,38 @@ final class PortChecks {
                 new Pos(Integer.MAX_VALUE,0,0),shaft,Domain.ROTATION).isEmpty(), "overflow");
     }
 
+    private static void pulleyTrain() throws IOException {
+        Part large=Part.pulley(X,.375,Part.POSITIVE), small=Part.pulley(X,.125,Part.NEGATIVE);
+        Part span=Part.driveBelt(X);
+        check(link(large,small,Z,Domain.ROTATION) instanceof Connection.Drive d && d.ratio()==3,"open drive");
+        check(link(small,large,Z,Domain.ROTATION)==null,"bare rims");
+        check(link(large,Part.belt(X,.25),Z,Domain.ROTATION)==null,"crossed domains");
+        check(link(span,Part.shaft(X),X,Domain.ROTATION)==null,"virtual axle exposed");
+        check(link(span,span,X,Domain.ROTATION)==null,"parallel straps");
+        check(link(large,span,Y,Domain.ROTATION)==null,"vertical coupling");
+        var w=new Workshop();
+        Pos middle=ROOT.offset(Z,2), end=ROOT.offset(Z,3);
+        w.place(ROOT.offset(X,-1),Part.motor(X,60,60000));
+        w.place(ROOT,large);
+        w.place(ROOT.offset(Z,1),span);
+        w.place(middle,Part.pulley(X,.25,Part.BOTH));
+        w.place(end,small);
+        for(int i=0;i<50;i++) w.tickInterlocked();
+        check(w.speed(ROOT)>0 && Math.abs(w.speed(end)-3*w.speed(ROOT))<1e-9
+                && w.speed(end)<=48.00001 && w.rating(end).orElseThrow().governed(),"ratio or governor");
+        check(w.read(ENTRY).isEmpty() && w.read(ENTRY.next(1)).isEmpty(),"material station on drive");
+        w=Workshop.restore(w.snapshot());
+        check(w.powered(end) && w.speed(middle)==w.speed(end)/2,"restored takeoff");
+        w.place(middle.offset(X,1),Part.gear(X,40));
+        w.place(end.offset(X,1),Part.gear(X,40));
+        w.commit();
+        check(w.locked(ROOT),"contradictory gear return did not lock");
+        w.remove(end.offset(X,1));
+        w.remove(ROOT.offset(Z,1));
+        w.commit();
+        check(!w.locked(ROOT) && !w.powered(end),"broken belt still driving");
+    }
+
     private static void ports() {
         IndustrialModule out = (a,s,d) -> s==1 ? new Material(2,Direction.OUT) : null;
         IndustrialModule in = (a,s,d) -> s==-1 ? new Material(.25,Direction.IN) : null;
@@ -100,6 +132,7 @@ final class PortChecks {
 
     static void run() throws IOException {
         geometry();
+        pulleyTrain();
         ports();
         signal();
         reroute();
