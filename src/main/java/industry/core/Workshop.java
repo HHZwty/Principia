@@ -336,6 +336,15 @@ public final class Workshop {
         return Optional.ofNullable(stations.get(lane)).map(Station::read);
     }
 
+    /** 按需采集排障读数，不触发结构编译、推进或工件交接。 */
+    public Optional<Diagnosis> diagnose(Lane lane) {
+        Station station = stations.get(lane);
+        if (station == null) return Optional.empty();
+        Map<Pos,Double> loads = new LinkedHashMap<>();
+        for (Station other : stations.values()) other.describeLoad(loads);
+        return Optional.of(station.diagnose(parts,drive,loads));
+    }
+
     /** direction 为沿通道轴的 +1 或 -1。只有返回 true 时才允许从外部扣除输入。 */
     public boolean feed(Lane lane, int direction, Workpiece piece) {
         commit();
@@ -400,7 +409,7 @@ public final class Workshop {
     public Optional<Receipt> confirm(Offer offer, long capacity) {
         if (capacity < 0) throw new IllegalArgumentException("negative capacity");
         Output expected = offer.output();
-        if (!preview(expected).filter(offer::equals).isPresent()) return Optional.empty();
+        if (preview(expected).filter(offer::equals).isEmpty()) return Optional.empty();
         if (offer.receipt().products().map(Products::count).orElse(0L)>capacity) return Optional.empty();
         Bin bin = new Bin(expected.location(),expected.itemId().orElseThrow());
         long left = offer.receipt().residueMg();

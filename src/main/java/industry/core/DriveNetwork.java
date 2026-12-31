@@ -124,6 +124,20 @@ final class DriveNetwork {
         return m != null && m.rotor.locked;
     }
 
+    /** 统一折算到被检查的轴。可用值带方向，需求值为整个分量的静态阻力矩幅值。 */
+    Diagnosis.Shaft inspect(Pos p, Map<Pos,Double> loads) {
+        Member shaft = members.get(p);
+        double demand = 0;
+        for (Pos q : shaft.rotor.positions) {
+            Double load = loads.get(q);
+            if (load != null) demand += Math.abs(members.get(q).ratio) * load;
+        }
+        double r = shaft.ratio;
+        return new Diagnosis.Shaft(p,speed(p),shaft.rotor.locked,
+                r == 0 ? 0 : shaft.rotor.stallTorque/r,
+                r == 0 ? 0 : demand/Math.abs(r));
+    }
+
     double angle(Pos p) {
         Member m = members.get(p);
         return m == null ? 0 : m.offset + m.ratio * m.rotor.angle;

@@ -50,9 +50,60 @@ final class LifecycleChecks {
         check(w.reclaim(refund).isEmpty(),"duplicate");
     }
 
+    private static Diagnosis inspect(Workshop w, Workshop.State state) {
+        var diagnosis = w.diagnose(ENTRY).orElseThrow();
+        check(diagnosis.reading().state()==state && !diagnosis.action().isBlank(), diagnosis.toString());
+        return diagnosis;
+    }
+
+    private static void diagnosis() {
+        Workshop w = mill();
+        w.commit();
+        inspect(w,Workshop.State.EMPTY);
+        check(w.feed(ENTRY,-1,STOCK),"reverse");
+        inspect(w,Workshop.State.WAITING);
+        w.tick();
+        var reverse = inspect(w,Workshop.State.WRONG_DIRECTION);
+        check(reverse.shafts().get(0).speed()*reverse.expectedFirstSign()<0,"wrong sign");
+        w.extract(ENTRY);
+        check(w.feed(ENTRY,1,Workpiece.ore(.1,.08,1)),"ore");
+        w.tick();
+        inspect(w,Workshop.State.NO_GRIP);
+        w.extract(ENTRY);
+        w.remove(new Pos(-1,0,-1));
+        check(w.feed(ENTRY,1,STOCK),"support");
+        w.tick();
+        check(inspect(w,Workshop.State.UNSUPPORTED).missingSupports().equals(
+                java.util.List.of(new Pos(-1,0,0))),"missing bearing side");
+
+        w = new Workshop();
+        rolls(w,ROOT,.5,3,40000,false);
+        check(w.feed(ENTRY,1,STOCK),"closed");
+        w.tick();
+        check(inspect(w,Workshop.State.CLOSED_GAP).gapM()==0,"closed gap");
+        w = new Workshop();
+        rolls(w,ROOT,.49,3,10000,false);
+        check(w.feed(ENTRY,1,STOCK),"stall");
+        w.tick();
+        var stalled = inspect(w,Workshop.State.STALLED);
+        var shaft = stalled.shafts().get(0);
+        check(shaft.signedStartingTorque()==10000 && shaft.deficit(stalled.expectedFirstSign())>4000,
+                "missing reflected load");
+        System.out.printf(java.util.Locale.ROOT,"Stall: need %.2f Nm, available %.2f Nm, short %.2f Nm%n",
+                shaft.requiredTorque(),shaft.signedStartingTorque(),shaft.deficit(stalled.expectedFirstSign()));
+        w.place(ROOT.offset(X,-3),Part.motor(X,3,40000));
+        w.place(ENTRY.next(1).pos(),Part.frame());
+        w.tick();
+        inspect(w,Workshop.State.MOVING);
+        advance(w,80);
+        check(inspect(w,Workshop.State.OUTPUT_BLOCKED).blockedOutlet().orElseThrow()
+                .equals(ENTRY.next(1)),"blocked location");
+    }
+
     static void run() {
         split();
         reads();
-        System.out.println("PASS edit barriers, split and merge, phase continuity");
+        diagnosis();
+        System.out.println("PASS edit barriers, split and merge, phase continuity and all station states");
     }
 }

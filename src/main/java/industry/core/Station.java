@@ -132,6 +132,48 @@ final class Station implements IndustrialModule {
         return taken;
     }
 
+    void describeLoad(Map<Pos, Double> torques) {
+        if (plan != null && plan.bites() && nip.a().supported() && nip.b().supported()) {
+            torques.merge(nip.a().start(), plan.torqueA(), Double::sum);
+            torques.merge(nip.b().start(), plan.torqueB(), Double::sum);
+        }
+    }
+
+    Diagnosis diagnose(Map<Pos, Part> parts, DriveNetwork drive, Map<Pos,Double> loads) {
+        var shafts = new java.util.ArrayList<Diagnosis.Shaft>();
+        var missing = new java.util.ArrayList<Pos>();
+        if (nip == null) shafts.add(drive.inspect(lane.pos(),loads));
+        else for (RollAssembly roll : java.util.List.of(nip.a(),nip.b())) {
+            shafts.add(drive.inspect(roll.start(),loads));
+            for (int end : new int[]{-1,roll.length()}) {
+                Pos p = roll.start().offset(roll.axis(),end);
+                if (!Geometry.hasSupport(parts,p,roll.axis())) missing.add(p);
+            }
+        }
+        String action = switch (state) {
+            case EMPTY -> "工位空闲，可以送料";
+            case WAITING -> "已接收工件，等待下一刻计算";
+            case MOVING -> "工件正在通过";
+            case UNSUPPORTED -> "在缺支撑坐标安装同轴轴承，并在轴承侧面放置机架";
+            case CLOSED_GAP -> "退料后增大辊隙，几何开口为零时需更换小直径辊";
+            case NO_GRIP -> "退料后增大辊隙、分道压下或换用齿面辊";
+            case WRONG_DIRECTION -> "检查各轴角速度符号，让两侧接触面都朝送料方向运动";
+            case STALLED -> shafts.stream().anyMatch(Diagnosis.Shaft::locked)
+                    ? "传动网络锁定，检查齿轮闭环速比和部件参数"
+                    : "检查停转轴的动力连接和启动扭矩，必要时减速增扭或降低负载";
+            case OUTPUT_BLOCKED -> {
+                Route route = direction > 0 ? positive : negative;
+                if (route == null) yield "清理出口障碍或对齐相邻物料端口";
+                if (piece.width() > route.widthM()) yield "下游开口过窄，需容纳 " + piece.width() + " m 宽的工件";
+                if (route.receiver() != null && route.receiver().occupied()) yield "下游有工件，请先疏通下游";
+                yield "出口已释放，下一刻将重试";
+            }
+        };
+        int positive = nip == null ? (belt.axis()==Axis.X ? 1 : -1) : nip.feedSign();
+        return new Diagnosis(read(),workingGapM,occupied() ? direction*positive : 0,
+                shafts,missing,ready() ? java.util.Optional.of(lane.next(direction)) : java.util.Optional.empty(),action);
+    }
+
     /** 先汇总全厂负载，再统一求解驱动。即使静止也施加负载，避免欠扭矩反复启停。 */
     void load(Map<Pos, Double> torques) {
         if (!occupied() || ready() || nip == null) return;

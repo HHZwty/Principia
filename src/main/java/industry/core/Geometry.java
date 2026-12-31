@@ -50,7 +50,7 @@ final class Geometry {
         return rolls;
     }
 
-    private static boolean hasSupport(Map<Pos, Part> parts, Pos pos, Axis axis) {
+    static boolean hasSupport(Map<Pos, Part> parts, Pos pos, Axis axis) {
         Part bearing = parts.get(pos);
         if (bearing == null || bearing.kind() != Kind.BEARING || bearing.axis() != axis) return false;
         for (Axis side : Axis.values()) {
