@@ -60,6 +60,16 @@ final class OpticalBlock extends Block implements EntityBlock {
         return type.level(state.getValue(SETTING));
     }
 
+    /** 在垂直于主面的四个方向间循环转向面。 */
+    static Direction nextTurn(Direction facing, Direction current) {
+        Direction[] directions = Direction.values();
+        for (int i = 1; i <= directions.length; i++) {
+            Direction candidate = directions[(current.ordinal() + i) % directions.length];
+            if (candidate.getAxis() != facing.getAxis()) return candidate;
+        }
+        return current;
+    }
+
     @Override
     public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
         return new OpticalBlockEntity(pos, state);
@@ -86,7 +96,7 @@ final class OpticalBlock extends Block implements EntityBlock {
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
         if (level instanceof ServerLevel server) {
             OpticalData.of(server).sync(server, pos, state);
-            OpticalData.report(server, pos, player);
+            OpticalMenu.open(server, pos, player);
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
     }

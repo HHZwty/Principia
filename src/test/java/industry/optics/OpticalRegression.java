@@ -341,6 +341,44 @@ public final class OpticalRegression {
             }
         });
 
+        run("network-membership", () -> {
+            OpticalWorld w = new OpticalWorld();
+            Pos source = p(0, 0, 0), splitter = p(1, 0, 0);
+            Pos straight = p(2, 0, 0), turned = p(1, 1, 0);
+            w.place(source, OpticalPart.source(POS_X, Spectrum.of(0, 100, 0, 0)));
+            w.place(splitter, OpticalPart.splitter(NEG_X, POS_Y, .5));
+            w.place(straight, OpticalPart.absorber(1000));
+            w.place(turned, OpticalPart.absorber(1000));
+            w.tick();
+            OpticalWorld.Network network = w.networkAt(splitter).orElseThrow();
+            check(network.members().size() == 4, "members " + network.members().size());
+            check(network.anchor().equals(source), "anchor " + network.anchor());
+            check(w.networkAt(turned).orElseThrow().anchor().equals(source), "shared anchor");
+            check(network.balance().emitted().total() == 100, "emitted");
+            check(network.balance().absorbed().total() == 100, "absorbed");
+            check(w.networkAt(p(5, 5, 5)).isEmpty(), "unknown network");
+            check(network.links().size() == 4, "structural links " + network.links().size());
+
+            w.setSourceLevel(source, 0);
+            w.tick();
+            OpticalWorld.Network dark = w.networkAt(turned).orElseThrow();
+            check(dark.members().size() == 4, "dark network changed membership");
+            check(dark.balance().emitted().total() == 0, "dark emitted");
+            check(dark.links().size() == 4, "dark structural links");
+
+            w.remove(straight);
+            w.tick();
+            check(w.networkAt(source).orElseThrow().members().size() == 3,
+                    "split after removal");
+            OpticalWorld isolated = new OpticalWorld();
+            Pos lone = p(3, 3, 3);
+            isolated.place(lone, OpticalPart.absorber(1000));
+            isolated.tick();
+            OpticalWorld.Network single = isolated.networkAt(lone).orElseThrow();
+            check(single.anchor().equals(lone) && single.members().size() == 1, "isolated absorber");
+            check(single.balance().emitted().isZero(), "isolated emitted");
+        });
+
         run("validation", () -> {
             boolean rejected = false;
             try {

@@ -59,6 +59,17 @@ public final class OpticalWorld {
                        Spectrum flux, Outcome outcome, double startRadiusM,
                        double endRadiusM, double divergenceRad) {}
 
+    /** 结构连接的一段传播路径；flux 为 0 时表示该结构目前无光。 */
+    public record Link(Pos from, Facing direction, Optional<Pos> hit, int distance,
+                       Spectrum flux, Outcome outcome) {}
+
+    /** 网络中的一个构件及其当前读数。 */
+    public record Member(Pos pos, OpticalPart part, Reading reading, double sourceLevel) {}
+
+    /** 一个结构连通的光学网络；members 按坐标排序，links 包含当前无光的结构路径。 */
+    public record Network(Pos anchor, List<Member> members, List<Link> links,
+                          Balance balance, boolean unstable) {}
+
     private record Envelope(double radius, double divergence) {}
     private record OutKey(Pos pos, Facing face) {}
     private record InKey(Pos pos, Facing face) {}
@@ -101,6 +112,9 @@ public final class OpticalWorld {
     private Set<Pos> unstable = Set.of();
     private Map<Pos, Double> spots = Map.of();
     private List<Beam> beams = List.of();
+    private double[][] nodeFlux = new double[0][];
+    private Map<Pos, Pos> componentAnchor = Map.of();
+    private Map<Pos, List<Pos>> components = Map.of();
     private Balance balance = new Balance(Spectrum.ZERO, Spectrum.ZERO,
             Spectrum.ZERO, Spectrum.ZERO, Spectrum.ZERO);
     private boolean dirty = true;
@@ -228,6 +242,33 @@ public final class OpticalWorld {
                 for (int source : sources) builtEdges.add(new Edge(to, source, link.factor()));
             }
         }
+        // 结构连通分量：只要端口被接受，两个构件就在同一个网络里，与当前是否有光无关。
+        List<Pos> positions = new ArrayList<>(parts.keySet());
+        int[] parent = new int[positions.size()];
+        Map<Pos, Integer> indexOf = new HashMap<>();
+        for (int i = 0; i < positions.size(); i++) {
+            parent[i] = i;
+            indexOf.put(positions.get(i), i);
+        }
+        for (Node node : built) {
+            if (node.target != null && node.accepted) {
+                union(parent, indexOf.get(node.pos), indexOf.get(node.target));
+            }
+        }
+        Map<Integer, List<Pos>> grouped = new LinkedHashMap<>();
+        for (int i = 0; i < positions.size(); i++) {
+            grouped.computeIfAbsent(find(parent, i), key -> new ArrayList<>()).add(positions.get(i));
+        }
+        Map<Pos, Pos> nextAnchors = new HashMap<>();
+        Map<Pos, List<Pos>> nextComponents = new HashMap<>();
+        for (List<Pos> members : grouped.values()) {
+            Pos anchor = members.get(0);
+            for (Pos member : members) nextAnchors.put(member, anchor);
+            nextComponents.put(anchor, List.copyOf(members));
+        }
+        componentAnchor = Map.copyOf(nextAnchors);
+        components = Map.copyOf(nextComponents);
+        nodeFlux = new double[0][];
         nodes = List.copyOf(built);
         edges = List.copyOf(builtEdges);
         incident = Map.of();
@@ -453,6 +494,7 @@ public final class OpticalWorld {
             }
         }
 
+        nodeFlux = flux;
         incident = Map.copyOf(nextIncident);
         outgoing = Map.copyOf(nextOutgoing);
         absorbed = Map.copyOf(nextAbsorbed);
@@ -596,6 +638,44 @@ public final class OpticalWorld {
                 ? Optional.ofNullable(state.sample) : Optional.empty();
         return Optional.of(new Reading(status, in, out, lost, stored, ready, sample,
                 spots.getOrDefault(pos, 0.0)));
+    }
+
+    /** 返回位置所在的整个结构连通网络；孤立的光学构件也是一个只有自己的网络。 */
+    public Optional<Network> networkAt(Pos pos) {
+        Pos anchor = componentAnchor.get(pos);
+        if (anchor == null) return Optional.empty();
+        List<Pos> positions = components.getOrDefault(anchor, List.of(pos));
+        List<Member> members = new ArrayList<>();
+        Spectrum emitted = Spectrum.ZERO;
+        Spectrum absorbed = Spectrum.ZERO;
+        boolean componentUnstable = false;
+        for (Pos member : positions) {
+            OpticalPart part = parts.get(member);
+            Reading reading = read(member).orElseThrow();
+            double level = part.kind() == OpticalPart.Kind.SOURCE ? sourceLevel(member) : 0;
+            members.add(new Member(member, part, reading, level));
+            if (part.kind() == OpticalPart.Kind.SOURCE) emitted = emitted.plus(part.emission().times(level));
+            absorbed = absorbed.plus(reading.absorbed());
+            if (unstable.contains(member)) componentUnstable = true;
+        }
+        List<Link> links = new ArrayList<>();
+        Spectrum blocked = Spectrum.ZERO;
+        Spectrum escaped = Spectrum.ZERO;
+        for (int i = 0; i < nodes.size(); i++) {
+            Node node = nodes.get(i);
+            if (!anchor.equals(componentAnchor.get(node.pos))) continue;
+            Outcome outcome = node.target == null ? Outcome.ESCAPED
+                    : node.accepted ? Outcome.TRANSMITTED : Outcome.BLOCKED;
+            Spectrum flux = i < nodeFlux.length ? spectrum(nodeFlux[i]) : Spectrum.ZERO;
+            links.add(new Link(node.pos, node.face, Optional.ofNullable(node.target),
+                    node.distance, flux, outcome));
+            if (outcome == Outcome.BLOCKED) blocked = blocked.plus(flux);
+            if (outcome == Outcome.ESCAPED) escaped = escaped.plus(flux);
+        }
+        Spectrum unstableLoss = componentUnstable ? emitted : Spectrum.ZERO;
+        Balance balance = new Balance(emitted, absorbed, blocked, escaped, unstableLoss);
+        return Optional.of(new Network(anchor, List.copyOf(members), List.copyOf(links),
+                balance, componentUnstable));
     }
 
     /** 吸收体积热容量换得的温升；只对吸收体有意义，其他构件返回 NaN。 */

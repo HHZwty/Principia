@@ -27,6 +27,8 @@ public final class Principia {
         new net.minecraft.world.inventory.MenuType<>(ShearMenu::new, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS));
     static final Supplier<net.minecraft.world.inventory.MenuType<GoggleMenu>> GOGGLE_MENU = MENUS.register("goggles", () ->
         new net.minecraft.world.inventory.MenuType<>(GoggleMenu::new, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS));
+    static final Supplier<net.minecraft.world.inventory.MenuType<OpticalMenu>> OPTICAL_MENU = MENUS.register("optical", () ->
+        new net.minecraft.world.inventory.MenuType<>(OpticalMenu::new, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS));
     static final DeferredItem<Goggles> GOGGLES = ITEMS.register("engineer_goggles", () -> new Goggles());
     static final List<DeferredBlock<MachineBlock>> PARTS = new ArrayList<>();
     static final List<DeferredBlock<OpticalBlock>> OPTICAL_PARTS = new ArrayList<>();
@@ -73,6 +75,7 @@ public final class Principia {
         MENUS.register(bus);
         bus.addListener(MillIntake::register);
         bus.addListener(Observation::register);
+        bus.addListener(OpticalPanel::register);
         NeoForge.EVENT_BUS.addListener(Observation::tick);
         NeoForge.EVENT_BUS.addListener(FactoryData::tick);
         NeoForge.EVENT_BUS.addListener(OpticalData::tick);

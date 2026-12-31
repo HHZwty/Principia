@@ -49,7 +49,7 @@ boolean ok = w.balance().conserved(1e-9);
 
 - 结构：`place(pos, part)`、`remove(pos)`、`commit()`、`partsView()`、`part(pos)`。
 - 推进：`tick()`、`ticks()`、`setSourceLevel(pos, level)`、`sourceLevel(pos)`。
-- 读数：`read(pos)`、`temperatureC(pos)`、`balance()`、`beams()`（传播段，供渲染/诊断）、`unstable(pos)`。
+- 读数：`read(pos)`、`temperatureC(pos)`、`balance()`、`beams()`（有光传播段）、`unstable(pos)`，以及 `networkAt(pos)` 返回所在结构连通网络的成员、结构连接（含无光段）和该分量能量账。
 - 常量：`DT = 1/20` 秒、`AMBIENT_C = 20`、`DEFAULT_RANGE = 64`。
 
 ## 第一版明确的边界
