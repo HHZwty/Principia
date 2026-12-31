@@ -1,0 +1,40 @@
+{
+  "variants": {
+    "axis=x,power_setting=0": {
+      "model": "principia:block/motor",
+      "x": 90,
+      "y": 90
+    },
+    "axis=x,power_setting=1": {
+      "model": "principia:block/motor_low",
+      "x": 90,
+      "y": 90
+    },
+    "axis=x,power_setting=2": {
+      "model": "principia:block/motor_boost",
+      "x": 90,
+      "y": 90
+    },
+    "axis=y,power_setting=0": {
+      "model": "principia:block/motor"
+    },
+    "axis=y,power_setting=1": {
+      "model": "principia:block/motor_low"
+    },
+    "axis=y,power_setting=2": {
+      "model": "principia:block/motor_boost"
+    },
+    "axis=z,power_setting=0": {
+      "model": "principia:block/motor",
+      "x": 90
+    },
+    "axis=z,power_setting=1": {
+      "model": "principia:block/motor_low",
+      "x": 90
+    },
+    "axis=z,power_setting=2": {
+      "model": "principia:block/motor_boost",
+      "x": 90
+    }
+  }
+}

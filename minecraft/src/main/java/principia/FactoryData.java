@@ -1,0 +1,159 @@
+package principia;
+
+import industry.core.Axis;
+import industry.core.Lane;
+import industry.core.Part;
+import industry.core.Nip;
+import java.util.HashSet;
+import industry.core.Pos;
+import industry.core.Workshop;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.util.HashMap;
+import java.util.Map;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.saveddata.SavedData;
+import net.neoforged.neoforge.event.tick.LevelTickEvent;
+
+/** Alpha boundary: one independent solver per chunk. Never load a chunk just to tick it. */
+final class FactoryData extends SavedData {
+    private static final Factory<FactoryData> FACTORY = new Factory<>(FactoryData::new, FactoryData::load);
+    private final Map<Long,Workshop> cells = new HashMap<>();
+    private final Map<Lane,MillControl> controls = new HashMap<>();
+    MillControl control(Nip nip) { return controls.computeIfAbsent(Lane.of(nip),key -> new MillControl()); }
+    static FactoryData of(ServerLevel level) {
+        return level.getDataStorage().computeIfAbsent(FACTORY,"principia_workshops");
+    }
+    static Pos pos(BlockPos p) { return new Pos(p.getX(),p.getY(),p.getZ()); }
+    static BlockPos block(Pos p) { return new BlockPos(p.x(),p.y(),p.z()); }
+    Workshop at(BlockPos p) { return cells.computeIfAbsent(ChunkPos.asLong(p), key -> new Workshop()); }
+    void place(BlockPos p, Part part) { at(p).place(pos(p),part); setDirty(); }
+    void remove(BlockPos p) {
+        Workshop w=at(p);
+        if (w.partsView().containsKey(pos(p)) && w.partsView().get(pos(p)).isRoll()) {
+            for (var nip:w.nips()) if (MillTool.contains(nip.a(),pos(p)) || MillTool.contains(nip.b(),pos(p)))
+                controls.remove(Lane.of(nip));
+        }
+        w.remove(pos(p)); setDirty();
+    }
+
+    // Each nip keeps its gap, inventory and intake. Only a rigid shaft train shares a brake.
+    void command(Workshop w,Nip source,MillControl.Mode mode) {
+        for (Nip n:w.nips()) if (w.sameTrain(source,n)) control(n).mode=mode;
+    }
+    private void syncBrakes(Workshop w) {
+        // Connecting an already reversed mill to another nip must not reverse the new train.
+        for (Nip nip:w.nips()) {
+            MillControl c=control(nip);
+            if (c.reverse && w.sharedDrive(nip)) {
+                c.reverse=false;
+                c.mode=MillControl.Mode.EMERGENCY;
+            }
+        }
+        for (Nip nip:w.nips()) {
+            MillControl c=control(nip);
+            if (c.mode==MillControl.Mode.RUN) continue;
+            var mode=c.mode;
+            boolean working=false;
+            for (Nip other:w.nips()) if (w.sameTrain(nip,other)) {
+                var peer=control(other).mode;
+                if (peer==MillControl.Mode.EMERGENCY) mode=peer;
+                if (peer==MillControl.Mode.STOP && mode!=MillControl.Mode.EMERGENCY) mode=peer;
+                var state=w.read(Lane.of(other)).orElseThrow().state();
+                working |= state!=Workshop.State.EMPTY && state!=Workshop.State.OUTPUT_BLOCKED;
+            }
+            if (mode==MillControl.Mode.FINISH && !working) mode=MillControl.Mode.STOP;
+            command(w,nip,mode);
+        }
+    }
+
+    static void tick(LevelTickEvent.Post event) {
+        if (!(event.getLevel() instanceof ServerLevel level)) return;
+        FactoryData data = of(level);
+        var iter = data.cells.entrySet().iterator();
+        while (iter.hasNext()) {
+            var entry = iter.next();
+            ChunkPos cp = new ChunkPos(entry.getKey());
+            LevelChunk chunk = level.getChunkSource().getChunkNow(cp.x,cp.z);
+            if (chunk == null) continue;
+            Workshop w = entry.getValue();
+            // Reconcile after reload or external block edits; never interpret unload as removal.
+            for (Pos p : w.partsView().keySet()) {
+                if (!(chunk.getBlockState(block(p)).getBlock() instanceof MachineBlock)) w.remove(p);
+            }
+            w.commit();
+            data.syncBrakes(w);
+            var stopped=new HashSet<Lane>();
+            var reversed=new HashSet<Lane>();
+            for (Nip nip:w.nips()) {
+                MillControl c=data.control(nip);
+                Lane lane=Lane.of(nip);
+                if (c.mode==MillControl.Mode.STOP || c.mode==MillControl.Mode.EMERGENCY) stopped.add(lane);
+                if (c.reverse) reversed.add(lane);
+                if (w.ticks()%4==0) MillIntake.scan(level,w,nip,c);
+            }
+            w.tickInterlocked(stopped,reversed);
+            MillOutput.eject(level,w);
+            data.setDirty();
+            if (w.partsView().isEmpty() && w.pendingOutputs().isEmpty()) { iter.remove(); continue; }
+            Map<Pos,Integer> indicators = data.indicators(w);
+            for (Pos p : w.partsView().keySet()) {
+                BlockPos at = block(p);
+                if (chunk.getBlockState(at).getBlock() instanceof MachineBlock b && b.type.moving()
+                        && chunk.getBlockEntity(at) instanceof Rotor rotor) rotor.publish(w.angle(p),w.speed(p),indicators.getOrDefault(p,0));
+            }
+        }
+    }
+
+    private Map<Pos,Integer> indicators(Workshop w) {
+        var result = new HashMap<Pos,Integer>();
+        for (var nip : w.nips()) {
+            if (nip.normal()!=Axis.Y) continue;
+            Lane lane=Lane.of(nip);
+            MillControl c=control(nip);
+            var reading=w.read(lane).orElseThrow();
+            var pending=c.pending(w,nip);
+            boolean finished=pending!=null || reading.state()==Workshop.State.OUTPUT_BLOCKED;
+            var piece=pending==null ? reading.piece().orElse(null) : pending.piece();
+            if (piece==null) continue;
+            Steel stock=Steel.from(piece);
+            int icon=stock==null ? 2 : stock.indicator();
+            result.put(lane.pos(),icon*(finished ? 1 : -1)*c.batchSign(nip)*nip.feedSign());
+        }
+        return result;
+    }
+
+    @Override public CompoundTag save(CompoundTag tag, HolderLookup.Provider lookup) {
+        CompoundTag regions = new CompoundTag();
+        try {
+            for (var entry : cells.entrySet()) regions.putByteArray(entry.getKey().toString(),entry.getValue().snapshot());
+        } catch (IOException e) { throw new UncheckedIOException(e); }
+        CompoundTag settings=new CompoundTag();
+        for (var e:controls.entrySet()) {
+            Lane l=e.getKey();
+            settings.put(block(l.pos()).asLong()+":"+l.axis(),e.getValue().save());
+        }
+        tag.put("controls",settings);
+        tag.put("regions",regions);
+        return tag;
+    }
+    private static FactoryData load(CompoundTag tag, HolderLookup.Provider lookup) {
+        FactoryData data = new FactoryData();
+        CompoundTag settings=tag.getCompound("controls");
+        for (String key:settings.getAllKeys()) {
+            String[] parts=key.split(":");
+            Lane l=new Lane(pos(BlockPos.of(Long.parseLong(parts[0]))),Axis.valueOf(parts[1]));
+            data.controls.put(l,MillControl.load(settings.getCompound(key)));
+        }
+        CompoundTag regions = tag.getCompound("regions");
+        try {
+            for (String key : regions.getAllKeys()) data.cells.put(Long.parseLong(key),Workshop.restore(regions.getByteArray(key)));
+        } catch (IOException e) { throw new UncheckedIOException(e); }
+        return data;
+    }
+}

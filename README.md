@@ -2,7 +2,9 @@
 
 [项目简介 · 第二版（可独立转发）](docs/PRINCIPIA-v2.md) · [蓝图与封装路线](PLAN.md#packaging)
 
-独立机械仿真内核，M1 · v0.0.4-m1。当前没有 Minecraft 入口，生成的 JAR 不能放进 mods 目录。
+**M2 试玩 · Minecraft 1.21.1 + NeoForge 21.1.228**：[创造模式轧机与构建说明](minecraft/README.md)。放入 `mods` 的是 `principia-0.1.0-alpha.5+mc1.21.1.jar`，不是 `principia-core.jar`。
+
+独立机械仿真内核的最近验收版为 M1 · v0.0.4-m1。下方命令仅构建和测试内核。
 
 [M1 验收与接口迁移](docs/m1/REPORT.md) · [存档与恢复示例](src/test/java/industry/core/SaveChecks.java)
 
@@ -12,7 +14,7 @@
 
 [开发路线](PLAN.md) · [M0 实验报告](docs/m0/REPORT.md) · [性能原始数据](docs/m0/baseline.csv)
 
-## 本地运行
+## 本地运行独立内核
 
 在仓库根目录使用 PowerShell 和 JDK 17 或更新版本。构建脚本优先读取 -Jdk 参数、JAVA_HOME、工作区相邻的 tools/jdk，最后在 PATH 查找。仅使用 JDK 自带工具，目标为 Java 17，无需在线下载依赖。
 

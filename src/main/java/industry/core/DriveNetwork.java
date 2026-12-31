@@ -173,6 +173,35 @@ final class DriveNetwork {
         members.put(p, new Member(r, m.ratio, shaft.offset));
     }
 
+    // A safety brake applies to the whole rigid component for this step only.
+    boolean powered(Pos p) {
+        Member m = members.get(p);
+        return m != null && !m.rotor.locked && m.rotor.stallTorque != 0;
+    }
+
+    // Direction at rest comes from the motor command and the signed gear ratio, not inertia.
+    int startingSign(Pos p) {
+        Member m = members.get(p);
+        if (m == null || m.rotor.locked || m.ratio == 0) return 0;
+        return (int)(Math.signum(m.rotor.stallTorque) * Math.signum(m.ratio));
+    }
+
+    boolean connected(Pos a, Pos b) {
+        Member x = members.get(a), y = members.get(b);
+        return x != null && y != null && x.rotor == y.rotor;
+    }
+
+    // Reverse the motor command, not the observed angle or the load. Brake wins.
+    void reverse(Pos p) {
+        Member m = members.get(p);
+        if (m != null) m.rotor.reversing = true;
+    }
+
+    void brake(Pos p) {
+        Member m = members.get(p);
+        if (m != null) m.rotor.braking = true;
+    }
+
     void step(double seconds, Map<Pos, Double> resistingTorques) {
         if (!Double.isFinite(seconds) || seconds <= 0) throw new IllegalArgumentException("dt");
         for (var entry : resistingTorques.entrySet()) {
@@ -182,10 +211,14 @@ final class DriveNetwork {
             if (m != null) m.rotor.resistance += Math.abs(m.ratio) * torque;
         }
         for (Rotor rotor : rotors) {
-            if (!rotor.locked) {
+            if (rotor.braking) {
+                rotor.omega = 0;
+                rotor.braking = false;
+            } else if (!rotor.locked) {
                 rotor.integrate(seconds);
                 rotor.angle += rotor.omega * seconds;
             }
+            rotor.reversing = false;
             rotor.resistance = 0;
         }
     }
@@ -196,7 +229,7 @@ final class DriveNetwork {
         final MotorCurve reverse = new MotorCurve();
         Pos[] positions;
         double omega, angle, inertia, drag, stallTorque, resistance;
-        boolean locked;
+        boolean locked, braking, reversing;
 
         void addMotor(Part motor, double r) {
             // 本地扭矩为限幅的线性调速器。目标为零时按 1 rad/s 达到额定制动力。
@@ -211,13 +244,13 @@ final class DriveNetwork {
 
         void integrate(double dt) {
             // 隐式欧拉。若静摩擦能吸收全部净冲量则停住，负载本身不会把轴倒推。
-            double impulse = inertia * omega + dt * stallTorque;
+            double impulse = inertia * omega + dt * (reversing ? -stallTorque : stallTorque);
             double excess = Math.abs(impulse) - dt * resistance;
             if (excess <= 0) {
                 omega = 0;
                 return;
             }
-            MotorCurve curve = impulse > 0 ? forward : reverse;
+            MotorCurve curve = (impulse > 0) != reversing ? forward : reverse;
             double speed = curve.solve(excess, inertia + dt * drag, dt);
             if (!Double.isFinite(speed)) {
                 locked = true;

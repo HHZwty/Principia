@@ -1,0 +1,159 @@
+"""Rebuild original pixel textures, models, and language files (Python 3 + Pillow)."""
+from pathlib import Path
+from PIL import Image, ImageDraw
+import json, random
+
+root = Path(__file__).resolve().parents[1] / 'src/main/resources/assets/principia'
+
+def save(file, data):
+    path = root / file
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=None if "elements" in data else 2) + '\n', encoding='utf-8')
+
+def png(file, im):
+    path = root / ('textures/' + file + '.png')
+    path.parent.mkdir(parents=True, exist_ok=True)
+    im.save(path)
+
+random.seed(7)
+colors = {'iron':'71818b', 'steel':'a7b9bf', 'slate':'394956', 'dark':'26313e', 'brass':'d79540',
+          'copper':'aa5932','teal':'317a79', 'stripe':'d99942', 'signal':'71ece3', 'dim':'ea7036', 'boost':'e6f48c'}
+for name, value in colors.items():
+    im = Image.new('RGB',(16,16))
+    rgb = bytes.fromhex(value)
+    for y in range(16):
+        for x in range(16):
+            # Matching outer edges let shafts tile; inset highlights retain the bevel.
+            edge = min(x, y, 15-x, 15-y)
+            bevel = -16 if edge == 0 else 16 if edge == 1 and (x==1 or y==1) else 0
+            b = random.randrange(-4,5) + bevel
+            if name=='steel': b += (3,12,-7,-5,2,0,-8,0)[x%8]
+            if name=='stripe' and (2*(x+y))%15 < 7: b -= 115
+            im.putpixel((x,y),tuple(max(0,min(v+b,255)) for v in rgb))
+    png('block/'+name, im)
+
+# Model local Y is the rotation axis. Tiny axial offsets keep coplanar end faces apart.
+models={}
+def box(a,b,t,angle=0):
+    e={'from':a, 'to':b, 'faces':{side:{'texture':'#'+t, 'uv':[0,0,16,16]} for side in ('north','south','up','down','east','west')}}
+    if angle: e['rotation']={'axis':'y','angle':angle,'origin':[8,8,8]}
+    elements.append(e)
+
+def cylinder(r, lo, hi, t):
+    half=round(r*.412,3)
+    for i,angle in enumerate((0,45)):
+        for a,b in ((r,half),(half,r)):
+            d=len(elements)*.001
+            box([8-a,round(lo-d,3),8-b],[8+a,round(hi+d,3),8+b],t,angle)
+
+def axle():
+    box([6,0,6],[10,16,10],'iron')
+    for y in (1,13): box([5.5,y,5.5],[10.5,y+2,10.5],'brass')
+
+def finish(name):
+    models[name]=elements.copy()
+    used={e['faces']['up']['texture'][1:] for e in elements}
+    textures={k:'principia:block/'+k for k in sorted(used)}
+    textures['particle']='principia:block/iron'
+    save('models/block/'+name+'.json',{'parent':'minecraft:block/block','textures':textures,'elements':elements})
+    elements.clear()
+
+elements=[]
+axle(); box([7,.2,5.9],[8,15.8,6.1],'signal'); finish('shaft')
+for name,r in [('gear_20',4),('gear_40',7.85),('gear_60',11.65),('flywheel',7.25)]:
+    axle()
+    rim = 'brass' if name!='flywheel' else 'teal'
+    cylinder(r-.95,5.5,10.5,rim)
+    cylinder((r-.95)*.80,5.2,10.8,'slate')
+    for angle in (0,45):
+        box([7,5,8-r+1],[9,11,8+r-1],'iron',angle)
+        box([8-r+1,5,7],[8+r-1,11,9],'iron',angle)
+    if name!='flywheel':
+        for angle in ((0,45) if name=='gear_20' else (0,22.5,45,-22.5)):
+            for x,z in [(0,1),(1,0),(0,-1),(-1,0)]:
+                cx,cz=8+x*(r-.82),8+z*(r-.82)
+                box([cx-.82,5.4,cz-.82],[cx+.82,10.6,cz+.82],rim,angle)
+    box([5,4.5,5],[11,11.5,11],'copper')
+    box([7.25,4.8,8+r-2.35],[8.75,11.2,8+r-.9],'signal')
+    finish(name)
+# 16-sided roll with a narrow bronze index strip that makes speed visible from the side.
+for i,angle in enumerate((0,22.5,45,-22.5)):
+    for a,b in ((7.77,1.55),(1.55,7.77)):
+        d=len(elements)*.004
+        box([8-a,.31+d,8-b],[8+a,15.69-d,8+b],'steel',angle)
+box([7,.44,.15],[9,15.56,.26],'brass')
+for y in (.1,15.72): box([3,y,3],[13,y+.18,13],'slate')
+finish('roll')
+for y in (0,13): box([0,y,0],[16,y+3,16],'slate')
+for x in (1,12):
+    for z in (1,12): box([x,3,z],[x+3,13,z+3],'iron')
+box([0,3,7],[16,13,9],'teal'); box([7,3,0],[9,13,16],'teal'); finish('frame')
+box([.5,2,.5],[15.5,14,15.5],'slate'); box([1.5,1,1.5],[14.5,15,14.5],'teal')
+box([0,5,0],[16,11,16],'iron'); cylinder(5,.5,15.5,'brass'); box([5,0,5],[11,16,11],'dark'); finish('bearing')
+for i, lamp in enumerate(('signal','dim','boost')):
+    box([1,1,1],[15,15,15],'teal')
+    for y in (1,12): box([0,y,0],[16,y+3,16],'slate')
+    for y in (4,10.5): box([.5,y,.5],[15.5,y+1.5,15.5],'copper')
+    for y in (6,7.5,9): box([.25,y,.25],[15.75,y+.5,15.75],'iron')
+    box([3,5.5,0],[13,10.5,16],'dark'); box([0,5.5,3],[16,10.5,13],'dark')
+    box([5,7,-.05],[11,9,16.05],lamp); box([-.05,7,5],[16.05,9,11],lamp)
+    cylinder(5,.15,15.85,'stripe'); box([5,0,5],[11,16,11],'iron'); finish(['motor','motor_low','motor_boost'][i])
+
+names={'mill_plan':('试验轧机搭建图','Rolling Mill Plan'),'wrench':('观察扳手','Inspection Wrench'),
+ 'rolled_steel':('旧版非标钢板','Legacy Rolled Steel'),
+ 'hand_shear':('手动剪板器','Hand Plate Shear'),
+ 'cut_steel_plate_10mm':('标准钢板 · 10 mm','Standard Steel Plate · 10 mm'),
+ 'cut_steel_plate_20mm':('标准钢板 · 20 mm','Standard Steel Plate · 20 mm'),
+ 'long_steel_plate':('长钢板','Long Steel Plate'), 'workpiece':('中间产物','Industrial Workpiece'),
+ 'hot_billet':('热钢坯 · 25 mm','Hot Steel Billet · 25 mm'),'steel_plate_20mm':('长厚钢板 · 20 mm','Long Steel Plate · 20 mm'),
+ 'steel_plate_10mm':('长钢板 · 10 mm','Long Steel Plate · 10 mm'),'motor':('创造动力源','Creative Motor'),
+ 'frame':('支撑机架','Support Frame'),'bearing':('轴承','Bearing'),'shaft':('传动轴','Shaft'),
+ 'flywheel':('飞轮','Flywheel'),'roll':('光面轧辊','Smooth Roll')}
+for n in (20,40,60): names['gear_'+str(n)]=(f'{n} 齿齿轮',f'{n}-Tooth Gear')
+for name in names:
+    if name in models:
+        variants={}
+        for axis,transform in [('x',{'x':90,'y':90}),('y',{}),('z',{'x':90})]:
+            for i,suffix in enumerate(('','_low','_boost') if name=='motor' else ('',)):
+                key='axis='+axis+(f',power_setting={i}' if name=='motor' else '')
+                variants[key]={'model':'principia:block/'+name+suffix,**transform}
+        save('blockstates/'+name+'.json',{'variants':variants})
+        save('models/item/'+name+'.json',{'parent':'principia:block/'+name,'display':{'gui':{'rotation':[40,35,0],'translation':[0,0,0],'scale':[.56]*3 if name=='gear_60' else [.66]*3}}})
+    else:
+        save('models/item/'+name+'.json',{'parent':'minecraft:item/'+('handheld' if name=='wrench' else 'generated'),'textures':{'layer0':'principia:item/'+name}})
+for i,lang in enumerate(('zh_cn','en_us')):
+    labels={('block' if key in models else 'item')+'.principia.'+key:pair[i] for key,pair in names.items()}
+    labels['tab.principia.workshop']=('工业原理 · 机械试验','PRINCIPIA · Workshop')[i]
+    save('lang/'+lang+'.json',labels)
+
+ink='#192738'
+def icon():
+    im=Image.new('RGBA',(16,16),ink+'00'); return im,ImageDraw.Draw(im)
+im,d=icon(); d.rectangle((1,2,14,13),'#215886',ink); d.rectangle((2,3,13,12),'#357e99','#58bbc5')
+for x in (4,11): d.line((x,5,x,10),'#eff5db')
+for y in (5,9): d.rectangle((5,y,10,y+1),'#b2ecea')
+d.rectangle((0,1,2,14),'#d59a56',ink); d.rectangle((13,1,15,14),'#f2c67b',ink); d.line((3,8,12,8),'#ffce65'); png('item/mill_plan',im)
+im,d=icon(); d.line((2,13,11,4),ink,5); d.line((2,13,11,4),'#e6ac59',3); d.line((3,13,11,5),'#8a5031'); d.ellipse((0,10,5,15),'#ba743a',ink);d.rectangle((2,12,3,13),ink)
+d.polygon([(7,6),(7,3),(10,0),(12,0),(10,3),(12,5),(15,2),(15,6),(12,8),(9,8)],'#baced2',ink);d.line((8,5,10,7),'#627789',2);d.point((8,7),'#73ffff');png('item/wrench',im)
+for name,h,top,side,edge in [('rolled_steel',2,'#76c7c4','#366776','#d6fffb'),('hot_billet',4,'#fa9939','#bc472b','#ffe37a'),('cut_steel_plate_20mm',2,'#acbfce','#567286','#e1f3f7'),('cut_steel_plate_10mm',1,'#95b6bd','#486379','#d3fafa')]:
+    im,d=icon(); y=8-h//2
+    d.polygon([(0,y),(9,y-5),(15,y-2),(15,y+h-1),(6,y+4+h),(0,y+h+1)],side,ink)
+    d.polygon([(0,y),(9,y-5),(15,y-2),(6,y+3)],top,ink);d.line((2,y,6,y+2),edge);d.line((6,y+2,13,y-2),edge)
+    d.line((5,y-1,9,y-3),edge);d.point((7,y),edge)
+    if h==4:
+        for x in (2,5,12): d.line((x,2,x+1,1),'#ffc155')
+    png('item/'+name,im)
+
+# A narrow strip with a bright rolled edge, a tagged offcut and lever shears.
+for name,h in [('steel_plate_10mm',1),('steel_plate_20mm',2),('long_steel_plate',1)]:
+    im,d=icon()
+    d.polygon([(0,10),(11,2),(15,4),(15,5+h),(4,13+h),(0,11+h)],'#405a70',ink)
+    d.polygon([(0,10),(11,2),(15,4),(4,12)],'#a7c4ce' if h==1 else '#859cac',ink)
+    d.line((4,11,13,4),'#cef5ee'); d.line((3,9,10,4),'#e1faf5')
+    d.line((1,11,3,12),'#5ad5cf' if h==1 else '#ffc471'); png('item/'+name,im)
+im,d=icon(); d.polygon([(1,7),(8,3),(14,6),(14,9),(7,13),(1,10)],'#426470',ink)
+d.polygon([(1,7),(8,3),(14,6),(7,10)],'#7db5b4',ink); d.line((3,7,7,9),'#def3e5')
+d.rectangle((9,8,14,13),'#f9c274',ink); d.line((11,10,13,10),ink); d.point((11,11),ink); png('item/workpiece',im)
+im,d=icon(); d.rectangle((1,11,14,14),'#476977',ink);d.line((2,12,13,12),'#bde1e1')
+d.polygon([(1,8),(10,4),(12,6),(4,11),(1,11)],'#c3d8db',ink); d.line((5,9,10,6),'#7395a4')
+d.line((8,6,14,1),ink,4); d.line((8,6,14,1),'#e9a74d',2);d.ellipse((0,7,5,12),'#237d77',ink);d.rectangle((2,9,3,10),'#f6d083');png('item/hand_shear',im)

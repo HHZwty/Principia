@@ -1,0 +1,225 @@
+package principia;
+
+import industry.core.*;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import static principia.ComponentType.*;
+import static principia.FactoryData.*;
+
+final class MillTool extends Item {
+    enum Mode { BUILD, INSPECT, FEED, SHEAR }
+    private final Mode mode;
+    @Override public Component getName(ItemStack stack) {
+        if (mode!=Mode.FEED) return super.getName(stack);
+        Steel s=Steel.read(stack);
+        if (s!=null && (stack.is(Principia.LONG.get()) || stack.is(Principia.WORKPIECE.get()) || stack.is(Principia.CUSTOM.get())))
+            return Component.literal(s.label()+" · "+Steel.mm(s.gauge())+" mm · "+s.lengthText()+" mm");
+        return super.getName(stack);
+    }
+    @Override public void appendHoverText(ItemStack stack, TooltipContext context, java.util.List<Component> lines,
+                                           net.minecraft.world.item.TooltipFlag flag) {
+        if (mode==Mode.SHEAR) {
+            lines.add(Component.literal("放在背包内，主手持钢板右键空气剪切").withStyle(net.minecraft.ChatFormatting.AQUA));
+            lines.add(Component.literal("最大厚度 20 mm · 整毫米定尺 · 零切缝"));
+            return;
+        }
+        if (mode!=Mode.FEED) return;
+        Steel s=Steel.read(stack);
+        if (s==null) { lines.add(Component.literal("缺少有效工件参数").withStyle(net.minecraft.ChatFormatting.RED)); return; }
+        lines.add(Component.literal(s.dimensions()).withStyle(net.minecraft.ChatFormatting.AQUA));
+        lines.add(Component.literal(s.massText()+"  ·  1050 °C  ·  单件").withStyle(net.minecraft.ChatFormatting.GRAY));
+        if (s.gauge()!=Steel.BILLET) lines.add(Component.literal("背包带手动剪板器，主手持板右键空气").withStyle(net.minecraft.ChatFormatting.GOLD));
+    }
+    @Override public net.minecraft.world.InteractionResultHolder<ItemStack> use(net.minecraft.world.level.Level level,Player player,net.minecraft.world.InteractionHand hand) {
+        ItemStack held=player.getItemInHand(hand);
+        if (hand!=net.minecraft.world.InteractionHand.MAIN_HAND || (mode!=Mode.FEED && mode!=Mode.SHEAR))
+            return super.use(level,player,hand);
+        if (!level.isClientSide()) {
+            if (mode==Mode.SHEAR) say(player,"把剪板器放在背包里，主手拿要剪的钢板，右键空气。");
+            else ShearMenu.open(player,held);
+        }
+        return net.minecraft.world.InteractionResultHolder.sidedSuccess(held,level.isClientSide());
+    }
+    MillTool(Mode mode) {
+        super(new Properties().stacksTo(mode == Mode.FEED ? 64 : 1));
+        this.mode = mode;
+    }
+    static void say(Player player, String format, Object... args) {
+        player.displayClientMessage(Component.literal("§6[工业原理] §f" + String.format(Locale.ROOT,format,args)),false);
+    }
+    @Override public InteractionResult useOn(UseOnContext ctx) {
+        Player player = ctx.getPlayer();
+        BlockPos p = ctx.getClickedPos();
+        BlockState state = ctx.getLevel().getBlockState(p);
+        if (mode==Mode.SHEAR || player == null || (mode != Mode.BUILD && !(state.getBlock() instanceof MachineBlock))) return InteractionResult.PASS;
+        if (!(ctx.getLevel() instanceof ServerLevel level)) return InteractionResult.SUCCESS;
+        if (!player.isCreative()) {
+            say(player,"试玩工具仅供创造模式使用。");
+        } else if (mode == Mode.BUILD) {
+            if (ctx.getClickedFace() == Direction.UP) build(level,p.above(),player);
+            else say(player,"请右键平地的上表面，预留 5 × 3 × 2 格空气。");
+        } else {
+            Workshop w = of(level).at(p);
+            w.commit();
+            Nip nip = find(w,p,ctx.getClickLocation());
+            if (mode == Mode.INSPECT) inspect(level,p,player,state,w,nip);
+            else if (nip == null) say(player,"请点两根平行光面辊中的任意一根。辊轴须同向，部件须在同一区块。");
+            else if (player.isShiftKeyDown()) MillOutput.take(level,w,nip,player);
+            else feed(level,player,w,nip,ctx.getItemInHand());
+        }
+        return InteractionResult.CONSUME;
+    }
+    static boolean feed(ServerLevel level, Player player, Workshop w, Nip nip, ItemStack stack) {
+        var inv=player.getInventory();
+        int slot=0;
+        while (slot<inv.getContainerSize() && inv.getItem(slot)!=stack) slot++;
+        if (slot==inv.getContainerSize()) return false;
+        MillControl c=of(level).control(nip);
+        if (c.mode!=MillControl.Mode.RUN) say(player,"轧机已停机或正在收尾，请先在控制台启动。");
+        else if (!nip.a().supported() || !nip.b().supported()) say(player,"轧机缺少支撑，请检查两端的轴承和机架。");
+        else if (!w.powered(nip.a().start()) || !w.powered(nip.b().start())) say(player,"传动中断，请检查动力源、齿轮和轴承。");
+        else if (c.sign(w,nip)==0) say(player,"两根轧辊旋向不匹配，请检查齿轮啮合。");
+        else if (c.pending(w,nip)!=null) say(player,"出口被挡，请清理出口或在面板中取出钢板。");
+        else if (Steel.gauge(stack)==0) say(player,"无法识别钢板规格。");
+        else if (Steel.gauge(stack)<=Math.round(w.gapM(Lane.of(nip)).orElseThrow()*10000)) say(player,"辊隙必须小于来料厚度。");
+        else if (MillIntake.accept(w,nip,c,stack,false)) {
+            // Replace the inventory entry: vanilla creative use restores the original object's count.
+            inv.setItem(slot,stack.copyWithCount(stack.getCount()-1));
+            inv.setChanged();
+            of(level).setDirty();
+            say(player,"已送料，成品会自动掉出。空手右键看面板，潜行右键可退料。");
+            return true;
+        } else say(player,"工位被占用。用扳手检查，或潜行空手右键退料。");
+        return false;
+    }
+    static boolean contains(RollAssembly r, Pos p) {
+        int d = p.coordinate(r.axis()) - r.start().coordinate(r.axis());
+        return d >= 0 && d < r.length() && r.start().offset(r.axis(),d).equals(p);
+    }
+    static boolean touches(Nip n,BlockPos p) {
+        return contains(n.a(),pos(p)) || contains(n.b(),pos(p));
+    }
+    // Choose the gap nearest the hit: the two halves of a shared roll are distinct targets.
+    static Nip find(Workshop w, BlockPos p, Vec3 hit) {
+        Nip best=null;
+        double nearest=Double.POSITIVE_INFINITY;
+        for (Nip n:w.nips()) {
+            if (!touches(n,p)) continue;
+            double point=switch(n.normal()) { case X -> hit.x; case Y -> hit.y; case Z -> hit.z; };
+            double distance=Math.abs(point-(n.anchor().coordinate(n.normal())+1.0));
+            if (distance<nearest) { best=n; nearest=distance; }
+        }
+        return best;
+    }
+    static String title(Workshop w,Nip n) {
+        if (n.normal()==Axis.Y) {
+            boolean below=false, above=false;
+            for (Nip other:w.nips()) if (other.normal()==Axis.Y) {
+                below |= other.b().equals(n.a());
+                above |= other.a().equals(n.b());
+            }
+            if (below || above) return below && above ? "轧机 · 中道" : below ? "轧机 · 上道" : "轧机 · 下道";
+        }
+        return "轧机控制台";
+    }
+    private static void inspect(ServerLevel level, BlockPos p, Player player, BlockState state, Workshop w, Nip n) {
+        MachineBlock b = (MachineBlock)state.getBlock();
+        if (player.isShiftKeyDown() && b.type == MOTOR) {
+            BlockState next = state.cycle(MachineBlock.POWER);
+            if (level.setBlockAndUpdate(p,next)) {
+                of(level).place(p,b.part(next));
+                say(player,"启动扭矩 → %d N·m",(int)b.part(next).maxTorque());
+            }
+            return;
+        }
+        if (player.isShiftKeyDown() && n != null) {
+            Lane lane = Lane.of(n);
+            double gap = w.gapM(lane).orElseThrow() > .015 ? .010 : .020;
+            if (of(level).control(n).pending(w,n) == null && w.setGapM(lane,gap)) { of(level).setDirty(); say(player,"工作辊隙 → %.0f mm",gap*1000); }
+            else say(player,"有料时禁止调隙，请先退料。");
+            return;
+        }
+        double omega = w.speed(pos(p));
+        say(player,"%s 轴  |  %+.2f rad/s  ·  %+.1f RPM  |  %s  |  本区块待领 %d 件",
+                state.getValue(MachineBlock.AXIS),omega,omega*30/Math.PI,w.locked(pos(p))?"§c锁死§f":"未锁定",w.pendingOutputs().size());
+        if (b.type == MOTOR) say(player,"启动扭矩 %d N·m。潜行右键切换 40,000 → 10,000 → 60,000。",(int)b.part(state).maxTorque());
+        if (b.type == ROLL && n == null) say(player,"未找到配对辊，请检查轴向、平行位置和区块边界。");
+        if (n == null) return;
+        var control=of(level).control(n);
+        Lane lane=Lane.of(n);
+        Diagnosis d = w.diagnose(lane).orElseThrow();
+        int sign=d.reading().piece().isPresent() || control.pending(w,n)!=null ? control.batchSign(n) : control.sign(w,n);
+        if (sign==0) say(player,"%s · 无有效送料方向，请检查动力和齿轮旋向。",title(w,n));
+        else say(player,"%s  ·  入口 %s  ·  出口 %s",title(w,n),
+                block(lane.next(-sign).pos()).toShortString(),block(lane.next(sign).pos()).toShortString());
+        say(player,"辊隙 %.1f mm  ·  进度 %.0f%%  |  %s",1000*d.gapM(),100*d.reading().progress(),d.action());
+        if (!d.missingSupports().isEmpty()) say(player,"缺少支撑：%s",d.missingSupports().stream().map(q -> block(q).toShortString()).toList());
+        if (d.reading().state() == Workshop.State.STALLED) {
+            var a = d.shafts().getFirst();
+            int shaftSign=control.reverse ? -d.expectedFirstSign() : d.expectedFirstSign();
+            say(player,"首轴可用 %.2f  /  需求 %.2f  /  缺口 %.2f N·m",shaftSign*a.signedStartingTorque(),a.requiredTorque(),a.deficit(shaftSign));
+        }
+        d.blockedOutlet().ifPresent(l -> say(player,"检查出口：%s",block(l.pos()).toShortString()));
+    }
+
+    static void collect(ServerLevel level, BlockPos p, Player player, Vec3 hit) {
+        if (!player.isCreative()) return;
+        Workshop w = of(level).at(p);
+        w.commit();
+        Nip n = find(w,p,hit);
+        if (n == null) {
+            say(player,"请空手右键成对的光面轧辊打开面板。拆机退料会自动掉出。");
+            return;
+        }
+        MillOutput.take(level,w,n,player);
+    }
+
+    private static void build(ServerLevel level, BlockPos target, Player player) {
+        ChunkPos chunk = new ChunkPos(target);
+        BlockPos root = new BlockPos(Math.clamp(target.getX(),chunk.getMinBlockX()+3,chunk.getMaxBlockX()-1),
+                target.getY(),Math.clamp(target.getZ(),chunk.getMinBlockZ()+1,chunk.getMaxBlockZ()-1));
+        Map<BlockPos, ComponentType> plan = new LinkedHashMap<>();
+        for (int y=0; y<2; y++) {
+            BlockPos row = root.above(y);
+            plan.put(row,ROLL);
+            for (int x : new int[]{-1,1}) {
+                plan.put(row.offset(x,0,0),BEARING);
+                plan.put(row.offset(x,0,-1),FRAME);
+            }
+            plan.put(row.west(2),GEAR_40);
+        }
+        plan.put(root.west(3),MOTOR);
+        for (int x=-3; x<=1; x++) for (int y=0; y<=1; y++) for (int z=-1; z<=1; z++) {
+            BlockPos q = root.offset(x,y,z);
+            if (!level.isInWorldBounds(q) || !level.mayInteract(player,q) || !level.isEmptyBlock(q)
+                    || (plan.containsKey(q) && !level.isUnobstructed(null,net.minecraft.world.phys.shapes.Shapes.create(new AABB(q))))) {
+                say(player,"需要 5 × 3 × 2 格空地，请避开玩家和障碍。检查：%s",q.toShortString());
+                return;
+            }
+        }
+        for (var e : plan.entrySet()) {
+            if (!level.setBlockAndUpdate(e.getKey(),e.getValue().block.get().defaultBlockState().setValue(MachineBlock.AXIS,Direction.Axis.X))) {
+                say(player,"放置被阻止，未完成搭建。请检查 %s。",e.getKey().toShortString()); return;
+            }
+        }
+        for (var tool : new Item[]{Principia.BILLET.get(),Principia.WRENCH.get(),Principia.SHEAR.get()}) {
+            ItemStack stack = new ItemStack(tool);
+            if (!player.getInventory().contains(stack) && player.getInventory().getFreeSlot() >= 0) player.getInventory().add(stack.copyWithCount(tool==Principia.BILLET.get() ? 8 : 1));
+        }
+        say(player,"轧机已搭好。空手右键银色辊打开面板，热钢坯右键送料，钢板自动掉出。");
+    }
+}

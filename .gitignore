@@ -4,3 +4,7 @@
 .vscode/
 *.iml
 .gradle/
+
+/minecraft/build/
+/minecraft/run/
+/minecraft/runs/

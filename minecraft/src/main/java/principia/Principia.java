@@ -1,0 +1,65 @@
+package principia;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Supplier;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.registries.*;
+
+@Mod(Principia.ID)
+public final class Principia {
+    public static final String ID = "principia";
+    static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(ID);
+    static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(ID);
+    static final DeferredRegister<BlockEntityType<?>> ENTITIES = DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, ID);
+    static final DeferredRegister<CreativeModeTab> TABS = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, ID);
+    static final DeferredRegister<net.minecraft.world.inventory.MenuType<?>> MENUS = DeferredRegister.create(Registries.MENU, ID);
+    static final Supplier<net.minecraft.world.inventory.MenuType<MillMenu>> MILL_MENU = MENUS.register("mill", () ->
+        new net.minecraft.world.inventory.MenuType<>(MillMenu::new, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS));
+    static final Supplier<net.minecraft.world.inventory.MenuType<ShearMenu>> SHEAR_MENU = MENUS.register("shear", () ->
+        new net.minecraft.world.inventory.MenuType<>(ShearMenu::new, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS));
+    static final List<DeferredBlock<MachineBlock>> PARTS = new ArrayList<>();
+    static final DeferredItem<MillTool> PLAN = tool("mill_plan", MillTool.Mode.BUILD);
+    static final DeferredItem<MillTool> WRENCH = tool("wrench", MillTool.Mode.INSPECT);
+    static final DeferredItem<MillTool> BILLET = tool("hot_billet", MillTool.Mode.FEED);
+    static final DeferredItem<MillTool> PLATE = tool("steel_plate_20mm", MillTool.Mode.FEED);
+    static final DeferredItem<MillTool> THIN = tool("steel_plate_10mm", MillTool.Mode.FEED);
+    static final DeferredItem<MillTool> SHEAR = tool("hand_shear", MillTool.Mode.SHEAR);
+    static final DeferredItem<MillTool> CUT10 = tool("cut_steel_plate_10mm", MillTool.Mode.FEED);
+    static final DeferredItem<MillTool> CUT20 = tool("cut_steel_plate_20mm", MillTool.Mode.FEED);
+    static final DeferredItem<MillTool> LONG = tool("long_steel_plate", MillTool.Mode.FEED);
+    static final DeferredItem<MillTool> WORKPIECE = tool("workpiece", MillTool.Mode.FEED);
+    static final DeferredItem<MillTool> CUSTOM = tool("rolled_steel", MillTool.Mode.FEED);
+    static final Supplier<BlockEntityType<Rotor>> ROTOR = ENTITIES.register("rotor", () ->
+        BlockEntityType.Builder.of(Rotor::new, PARTS.stream().map(DeferredBlock::get).toArray(Block[]::new)).build(null));
+
+    private static DeferredItem<MillTool> tool(String name, MillTool.Mode mode) {
+        return ITEMS.register(name, () -> new MillTool(mode));
+    }
+
+    public Principia(IEventBus bus) {
+        for (ComponentType type : ComponentType.values()) {
+            type.block = BLOCKS.register(type.id(), () -> new MachineBlock(type));
+            PARTS.add(type.block);
+            ITEMS.registerSimpleBlockItem(type.block);
+        }
+        TABS.register("workshop", () -> CreativeModeTab.builder()
+            .title(Component.translatable("tab.principia.workshop"))
+            .icon(() -> WRENCH.get().getDefaultInstance())
+            .displayItems((params,out) -> ITEMS.getEntries().stream().filter(i -> i.get()!=CUSTOM.get() && i.get()!=WORKPIECE.get() && i.get()!=LONG.get()).forEach(i -> out.accept(i.get()))).build());
+        BLOCKS.register(bus);
+        ITEMS.register(bus);
+        ENTITIES.register(bus);
+        TABS.register(bus);
+        MENUS.register(bus);
+        bus.addListener(MillIntake::register);
+        NeoForge.EVENT_BUS.addListener(FactoryData::tick);
+    }
+}

@@ -1,0 +1,18 @@
+plugins {
+    id 'java'
+    id 'net.neoforged.moddev' version '2.0.152'
+}
+group = 'principia'
+version = '0.1.0-alpha.5+mc1.21.1'
+base.archivesName = 'principia'
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+sourceSets.main.java.srcDir '../src/main/java'
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+neoForge {
+    version = '21.1.228'
+    runs {
+        client { client() }
+        server { server(); programArgument '--nogui' }
+    }
+    mods { principia { sourceSet sourceSets.main } }
+}

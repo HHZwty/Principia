@@ -120,6 +120,23 @@ public final class Regression {
                 .allMatch(l -> w.read(l).orElseThrow().piece().isEmpty()), "phantom batch");
     }
     public static void main(String[] args) throws java.io.IOException {
+        run("shear-and-reroll", () -> {
+            Workpiece sheet = STOCK.reducedTo(.0165).reducedTo(.010);
+            near(sheet.length(), 2.5);
+            for (double at : new double[]{0,-1,sheet.length(),3,Double.NaN,Double.POSITIVE_INFINITY})
+                check(sheet.shear(at).isEmpty(), "bad cut accepted");
+            check(Workpiece.ore(.1,.01,1).shear(.5).isEmpty(), "cut loose ore");
+            Workpiece tail = sheet;
+            for (double at : new double[]{.2,.5,.5,.5,.5}) {
+                var cut = tail.shear(at).orElseThrow();
+                near(cut.head().length(), at);
+                near(cut.head().mass()+cut.tail().mass(), tail.mass());
+                check(cut.head().material()==sheet.material() && cut.tail().temperatureC()==sheet.temperatureC(), "state lost");
+                tail = cut.tail();
+            }
+            near(tail.mass(), 2.355);
+            near(tail.reducedTo(.005).length(), .6);
+        });
         for (int teeth : new int[]{40,20}) run("ratio-" + teeth, () -> {
             Workshop w = gearing(teeth);
             check(w.speed(ROOT) > 0, "no drive");
@@ -225,6 +242,63 @@ public final class Regression {
             check(before.equals(w.read(ENTRY)), "lost progress");
             advance(w,100);
             grade(only(w));
+        });
+        run("control-and-reroll", () -> {
+            Workshop w = mill();
+            check(w.setGapM(ENTRY,.0165),"gap");
+            near(w.forecast(ENTRY,STOCK).orElseThrow().requiredTorque(),6e6*.0085*(.49-.0085/4));
+            check(w.read(ENTRY).orElseThrow().piece().isEmpty(),"preview consumed input");
+            feed(w,ENTRY,1,STOCK);
+            for(int i=0;i<5;i++) w.tickInterlocked();
+            double progress=w.read(ENTRY).orElseThrow().progress();
+            w.tickInterlocked(java.util.Set.of(ENTRY),java.util.Set.of());
+            near(w.speed(ROOT),0); near(w.read(ENTRY).orElseThrow().progress(),progress);
+            for(int i=0;i<100;i++) w.tickInterlocked();
+            Workpiece plate=only(w).piece(); near(plate.thickness(),.0165); near(plate.mass(),STOCK.mass());
+            check(w.setGapM(ENTRY,.010),"second gap");
+            w.tickInterlocked(java.util.Set.of(ENTRY),java.util.Set.of());
+            feed(w,ENTRY,-1,plate);
+            for(int i=0;i<100;i++) w.tickInterlocked(java.util.Set.of(),java.util.Set.of(ENTRY));
+            var out=only(w);
+            check(out.location().equals(ENTRY.next(-1)) && w.speed(ROOT)<0,"reverse transport");
+            near(out.piece().length(),2.5); near(out.piece().mass(),STOCK.mass());
+        });
+        run("three-high-return", () -> {
+            for (int driveRow : new int[]{0,1,2}) {
+                Workshop w=mill();
+                Pos top=ROOT.offset(Y,2);
+                w.place(top,Part.roll(X,.49,false));
+                for (int x:new int[]{-1,1}) {
+                    w.place(top.offset(X,x),Part.bearing(X));
+                    w.place(top.offset(X,x).offset(Z,-1),Part.frame());
+                }
+                w.place(top.offset(X,-2),Part.gear(X,40));
+                w.remove(ROOT.offset(X,-3));
+                w.place(ROOT.offset(X,-3).offset(Y,driveRow),Part.motor(X,3,60000));
+                w.commit();
+                check(w.nips().size()==2,"missing nip");
+                Nip low=w.nips().get(0), high=w.nips().get(1);
+                int sign=driveRow==1 ? -1 : 1;
+                check(w.sameTrain(low,high) && w.sharedDrive(low),"not shared");
+                check(w.speed(ROOT)==0 && w.forwardFeedSign(low)==sign && w.forwardFeedSign(high)==-sign,"flow at rest");
+                feed(w,Lane.of(low),sign,STOCK);
+                feed(w,Lane.of(high),-sign,STOCK);
+                near(w.diagnose(ENTRY).orElseThrow().shafts().get(0).requiredTorque(),2*6e6*.005*(.49-.005/4));
+                for (int t=0;t<100;t++) w.tickInterlocked();
+                var out=w.drainOutputs();
+                check(out.size()==2,"two simultaneous passes");
+                check(out.stream().anyMatch(o->o.location().equals(ENTRY.next(sign))),"lower exit");
+                check(out.stream().anyMatch(o->o.location().equals(Lane.of(high).next(-sign))),"upper exit");
+                out.forEach(Regression::grade);
+                w.remove(top.offset(X,-2)); w.commit();
+                check(w.forwardFeedSign(high)==0 && w.forwardFeedSign(low)==(driveRow==2 ? 0 : sign),"disconnected gear");
+                if (driveRow==2) {
+                    w.remove(top.offset(X,-3));
+                    w.place(ROOT.offset(X,-3),Part.motor(X,3,60000));
+                }
+                w.place(top.offset(X,-2),Part.motor(X,-3*sign,40000)); w.commit();
+                check(w.powered(top) && w.powered(ROOT.offset(Y,1)) && w.forwardFeedSign(high)==0,"same-direction rolls");
+            }
         });
         run("contested", Regression::contested);
         run("repeatable-trace", () -> {

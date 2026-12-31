@@ -101,6 +101,11 @@ final class ProductChecks {
     }
 
     private static void rework() {
+        Workshop close = millAt(.0199);
+        check(close.feed(ENTRY,1,STOCK),"feed 19.9");
+        Output near = await(close);
+        check(near.itemId().isPresent() && close.collect(near,64).isEmpty(),"19.9 mm became a 20 mm item");
+        check(close.reclaim(near).orElseThrow().massMg()==STOCK.massMg(),"near-standard plate lost");
         Workshop w = millAt(.0208);
         check(!w.feedOne(ENTRY,1,"unknown:item"),"unknown item");
         check(w.feed(ENTRY,1,STOCK),"steel feed");

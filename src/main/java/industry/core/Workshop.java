@@ -238,6 +238,9 @@ public final class Workshop {
                 || part.kind() == Kind.BEARING || part.kind() == Kind.BELT);
     }
 
+    /** 已提交部件的只读实时视图。遍历期间不可提交结构编辑。 */
+    public Map<Pos, Part> partsView() { return java.util.Collections.unmodifiableMap(parts); }
+
     public long ticks() { return ticks; }
     public double angle(Pos pos) { return drive.angle(pos); }
     public int lastTouchedPositions() { return lastTouched; }
@@ -391,6 +394,7 @@ public final class Workshop {
     /** 预览不扣料。凭据只能在当前世界、原始批次仍在且对应余量未变时确认。 */
     public record Offer(Output output, long previousMg, Receipt receipt) {}
 
+    /** M1 的批量标准化接口。M2 游戏整件交接走 reclaim，绝不从余量结算钢板。 */
     public Optional<Offer> preview(Output expected) {
         int i = indexOfPending(expected);
         if (i < 0 || expected.reason() != Reason.EXIT || expected.itemId().isEmpty())
@@ -400,6 +404,13 @@ public final class Workshop {
         if (unit == null) return Optional.empty();
         Bin bin = new Bin(expected.location(), id);
         long previous = residues.getOrDefault(bin,0L);
+        if (expected.piece().material() == Workpiece.Material.STEEL) {
+            // 落在分级公差内不等于可以无损还原为一件固定规格的钢板。
+            Workpiece p = expected.piece();
+            if (previous != 0 || p.massMg() != unit.unitMg() || p.width() != unit.widthM()
+                    || Math.abs(p.thickness() - unit.thicknessM()) > 1e-12
+                    || Math.abs(p.length() - unit.one().length()) > 1e-12) return Optional.empty();
+        }
         long total = Math.addExact(expected.piece().massMg(), previous);
         long count = total / unit.unitMg();
         long left = total % unit.unitMg();
@@ -430,6 +441,73 @@ public final class Workshop {
     public void tick() {
         tick(null);
     }
+
+    /** 游戏用安全联锁。独立实验仍用 tick()，允许无动力惯性滑行。 */
+    public void tickInterlocked() {
+        tickInterlocked(Set.of(), Set.of());
+    }
+
+    /** Commands apply to the rigid components of both rolls, for this step only. */
+    public void tickInterlocked(Set<Lane> stopped, Set<Lane> reversed) {
+        commit();
+        Set<Pos> ready = new HashSet<>();
+        for (Nip nip : nips) {
+            Lane lane = Lane.of(nip);
+            if (stopped.contains(lane)) {
+                drive.brake(nip.a().start()); drive.brake(nip.b().start());
+            } else if (reversed.contains(lane)) {
+                drive.reverse(nip.a().start()); drive.reverse(nip.b().start());
+            }
+            if (!nip.a().supported() || !nip.b().supported()
+                    || !drive.powered(nip.a().start()) || !drive.powered(nip.b().start())) continue;
+            for (RollAssembly roll : List.of(nip.a(), nip.b())) {
+                for (int i = 0; i < roll.length(); i++) ready.add(roll.start().offset(roll.axis(), i));
+            }
+        }
+        parts.forEach((p,part) -> {
+            if ((part.isRoll() && !ready.contains(p)) || (part.kind() != Kind.FRAME && !drive.powered(p)))
+                drive.brake(p);
+        });
+        tick();
+    }
+
+    /** 正转指令下两辊接触面的共同送料方向。未驱动、锁死或两面相向滑动时为 0。 */
+    public int forwardFeedSign(Nip nip) {
+        int a = drive.startingSign(nip.a().start());
+        int b = drive.startingSign(nip.b().start());
+        return a == -b ? a * nip.feedSign() : 0;
+    }
+
+    /** 两道的全部辊都在同一刚性传动链上时，共用启停指令。 */
+    public boolean sameTrain(Nip n, Nip other) {
+        Pos shaft = n.a().start();
+        return n.equals(other) || (drive.connected(shaft, n.b().start())
+                && drive.connected(shaft, other.a().start()) && drive.connected(shaft, other.b().start()));
+    }
+
+    /** A shared train needs a common reversing controller, not a local switch. */
+    public boolean sharedDrive(Nip nip) {
+        for (Nip other : nips) if (!other.equals(nip)) {
+            for (RollAssembly a : List.of(nip.a(), nip.b()))
+                for (RollAssembly b : List.of(other.a(), other.b()))
+                    if (drive.connected(a.start(), b.start())) return true;
+        }
+        return false;
+    }
+
+    /** Static torque at the first shaft if the empty lane accepted this piece now. */
+    public Optional<Diagnosis.Shaft> forecast(Lane lane, Workpiece input) {
+        Station current = stations.get(lane);
+        if (current == null || current.nip == null || current.occupied()) return Optional.empty();
+        Station trial = new Station(current.nip);
+        if (!trial.setGapM(current.gapM()) || !trial.insert(input, current.nip.feedSign())) return Optional.empty();
+        Map<Pos,Double> loads = new LinkedHashMap<>();
+        for (Station station : stations.values()) station.describeLoad(loads);
+        trial.describeLoad(loads);
+        return Optional.of(drive.inspect(current.nip.a().start(), loads));
+    }
+
+    public boolean powered(Pos pos) { return drive.powered(pos); }
 
     /** 无渲染基准使用，常规 tick 不读取时钟。 */
     static final class Timings {

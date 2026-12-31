@@ -1,0 +1,23 @@
+{
+  "item.principia.mill_plan": "试验轧机搭建图",
+  "item.principia.wrench": "观察扳手",
+  "item.principia.rolled_steel": "旧版非标钢板",
+  "item.principia.hand_shear": "手动剪板器",
+  "item.principia.cut_steel_plate_10mm": "标准钢板 · 10 mm",
+  "item.principia.cut_steel_plate_20mm": "标准钢板 · 20 mm",
+  "item.principia.long_steel_plate": "长钢板",
+  "item.principia.workpiece": "中间产物",
+  "item.principia.hot_billet": "热钢坯 · 25 mm",
+  "item.principia.steel_plate_20mm": "长厚钢板 · 20 mm",
+  "item.principia.steel_plate_10mm": "长钢板 · 10 mm",
+  "block.principia.motor": "创造动力源",
+  "block.principia.frame": "支撑机架",
+  "block.principia.bearing": "轴承",
+  "block.principia.shaft": "传动轴",
+  "block.principia.flywheel": "飞轮",
+  "block.principia.roll": "光面轧辊",
+  "block.principia.gear_20": "20 齿齿轮",
+  "block.principia.gear_40": "40 齿齿轮",
+  "block.principia.gear_60": "60 齿齿轮",
+  "tab.principia.workshop": "工业原理 · 机械试验"
+}

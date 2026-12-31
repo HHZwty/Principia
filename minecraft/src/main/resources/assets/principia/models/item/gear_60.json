@@ -1,0 +1,22 @@
+{
+  "parent": "principia:block/gear_60",
+  "display": {
+    "gui": {
+      "rotation": [
+        40,
+        35,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.56,
+        0.56,
+        0.56
+      ]
+    }
+  }
+}

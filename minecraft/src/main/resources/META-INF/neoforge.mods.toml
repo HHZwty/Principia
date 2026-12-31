@@ -1,0 +1,23 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="All Rights Reserved"
+
+[[mods]]
+modId="principia"
+version="0.1.0-alpha.5"
+displayName="PRINCIPIA · 工业原理"
+description='''Creative rolling mill prototype. Build shafts and gears, inspect torque, roll steel.'''
+
+[[dependencies.principia]]
+modId="neoforge"
+type="required"
+versionRange="[21.1.228,21.2)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.principia]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1]"
+ordering="NONE"
+side="BOTH"

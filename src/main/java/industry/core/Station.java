@@ -31,7 +31,7 @@ final class Station implements IndustrialModule {
         return link.orElse(null) instanceof Connection.Passage p ? new Route(next,target,p.widthM()) : null;
     }
     final Lane lane;
-    private final Nip nip;
+    final Nip nip;
     private double workingGapM;
     private final Part belt;
     private Deformation.Plan plan;

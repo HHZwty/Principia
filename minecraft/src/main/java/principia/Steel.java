@@ -1,0 +1,104 @@
+package principia;
+
+import industry.core.Workpiece;
+import java.util.Locale;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.CustomData;
+
+/** Hot strip: 100 mm wide, 1050 °C. gauge = thickness in tenths of a mm.
+ * units = gauge × length in mm, conserved exactly even for a recurring length.
+ * Every reachable item is at most one billet; no reconstruction from display text. */
+record Steel(int gauge, int units) {
+    static final int MIN=1, MAX=200, BILLET=250, FULL=250000, STANDARD=500;
+    static final Steel BLANK=new Steel(BILLET,FULL);
+    private static final String TAG="principia:workpiece";
+    private static boolean valid(int g,int u) {
+        return g==BILLET && u==FULL || g>=MIN && g<=MAX && u>0 && u<=FULL;
+    }
+    Steel {
+        if (!valid(gauge,units)) throw new IllegalArgumentException("Invalid steel stock");
+    }
+    static int gauge(Workpiece piece) { return (int)Math.round(piece.thickness()*10000); }
+    static String mm(int g) { return (g/10)+"."+(g%10); }
+    double lengthMm() { return units/(double)gauge; }
+    Workpiece piece() { return Workpiece.steel(.1,gauge/10000.0,lengthMm()/1000,1050); }
+    static Steel from(Workpiece p) {
+        int g=gauge(p);
+        double exact=p.length()*1000*g;
+        int u=(int)Math.round(exact);
+        if (!valid(g,u) || p.material()!=Workpiece.Material.STEEL || p.temperatureC()!=1050 || p.width()!=.1
+                || Math.abs(p.thickness()-g/10000.0)>1e-12 || Math.abs(exact-u)>1e-7) return null;
+        return new Steel(g,u);
+    }
+    static int gauge(ItemStack stack) {
+        Steel s=read(stack);
+        return s==null ? 0 : s.gauge;
+    }
+    static Steel read(ItemStack stack) {
+        if (stack.isEmpty()) return null;
+        if (stack.is(Principia.BILLET.get())) return BLANK;
+        // alpha.3 fixed IDs always mean the entire rolled billet, not a 500 mm cut.
+        if (stack.is(Principia.PLATE.get())) return new Steel(200,FULL);
+        if (stack.is(Principia.THIN.get())) return new Steel(100,FULL);
+        if (stack.is(Principia.CUT10.get())) return new Steel(100,100*STANDARD);
+        if (stack.is(Principia.CUT20.get())) return new Steel(200,200*STANDARD);
+        if (!stack.is(Principia.CUSTOM.get()) && !stack.is(Principia.LONG.get()) && !stack.is(Principia.WORKPIECE.get())) return null;
+        var data=stack.getOrDefault(DataComponents.CUSTOM_DATA,CustomData.EMPTY).copyTag();
+        if (stack.is(Principia.CUSTOM.get())) {
+            int old=data.getInt("principia_gauge");
+            return old>=MIN && old<=MAX && old!=100 && old!=200 ? new Steel(old,FULL) : null;
+        }
+        var tag=data.getCompound(TAG);
+        if (tag.getInt("version")!=1 || !"steel".equals(tag.getString("material")) || !"plate".equals(tag.getString("shape"))
+                || tag.getInt("width_mm")!=100 || tag.getInt("temp_c")!=1050) return null;
+        int g=tag.getInt("gauge"), u=tag.getInt("units");
+        if (!valid(g,u)) return null;
+        Steel s=new Steel(g,u);
+        return stack.is(s.item()) ? s : null;
+    }
+    private boolean standardSection() { return gauge==100 || gauge==200; }
+    private Item item() {
+        if (gauge==BILLET) return Principia.BILLET.get();
+        if (!standardSection() || units<STANDARD*gauge) return Principia.WORKPIECE.get();
+        if (units==STANDARD*gauge) return (gauge==100 ? Principia.CUT10 : Principia.CUT20).get();
+        if (units==FULL) return (gauge==100 ? Principia.THIN : Principia.PLATE).get();
+        return Principia.LONG.get();
+    }
+    static ItemStack stack(Workpiece p) {
+        Steel s=from(p);
+        return s==null ? ItemStack.EMPTY : s.stack();
+    }
+    ItemStack stack() {
+        ItemStack result=new ItemStack(item());
+        if (result.is(Principia.LONG.get()) || result.is(Principia.WORKPIECE.get())) {
+            var tag=new net.minecraft.nbt.CompoundTag();
+            tag.putInt("version",1); tag.putString("material","steel"); tag.putString("shape","plate");
+            tag.putInt("width_mm",100); tag.putInt("temp_c",1050);
+            tag.putInt("gauge",gauge); tag.putInt("units",units);
+            CustomData.update(DataComponents.CUSTOM_DATA,result,t -> t.put(TAG,tag));
+        }
+        return result;
+    }
+    int indicator() {
+        if (gauge==BILLET) return 1;
+        if (!standardSection() || units<STANDARD*gauge) return 2;
+        if (units==STANDARD*gauge) return gauge==100 ? 3 : 4;
+        return gauge/10;
+    }
+    String label() {
+        if (gauge==BILLET) return "热钢坯";
+        if (units<STANDARD*gauge) return "钢板余料";
+        if (!standardSection()) return "非标厚度钢板";
+        if (units==STANDARD*gauge) return "标准钢板";
+        return gauge==100 ? "长钢板" : "长厚钢板";
+    }
+    String lengthText() {
+        return units%gauge==0 ? Integer.toString(units/gauge) : String.format(Locale.ROOT,"≈%.3f",lengthMm());
+    }
+    String dimensions() { return "100 × "+mm(gauge)+" × "+lengthText()+" mm"; }
+    String massText() {
+        return java.math.BigDecimal.valueOf(units*785L,7).stripTrailingZeros().toPlainString()+" kg";
+    }
+}

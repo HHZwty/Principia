@@ -1,0 +1,421 @@
+package checks;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+
+@Mod("principia_test")
+@GameTestHolder("principia_test")
+@PrefixGameTestTemplate(false)
+public final class MillTest {
+    static Item item(String name) {
+        return BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("principia",name));
+    }
+    static void use(Player p, BlockPos pos, String name, boolean sneak) {
+        p.setShiftKeyDown(sneak);
+        p.setItemInHand(InteractionHand.MAIN_HAND,name==null ? ItemStack.EMPTY : new ItemStack(item(name)));
+        var hit = new BlockHitResult(Vec3.atCenterOf(pos),Direction.UP,pos,false);
+        if (name == null) p.level().getBlockState(pos).useWithoutItem(p.level(),p,hit);
+        else p.getMainHandItem().useOn(new UseOnContext(p,InteractionHand.MAIN_HAND,hit));
+    }
+    static void openShear(Player p,ItemStack stack) {
+        p.setItemInHand(InteractionHand.MAIN_HAND,stack);
+        stack.use(p.level(),p,InteractionHand.MAIN_HAND);
+    }
+    static double speed(ServerLevel level,BlockPos p) {
+        return level.getBlockEntity(p).getUpdateTag(level.registryAccess()).getDouble("omega");
+    }
+    static int drops(ServerLevel level,BlockPos center,String name) {
+        return level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                new net.minecraft.world.phys.AABB(center).inflate(3),e -> e.isAlive() && e.getItem().is(item(name)))
+                .stream().mapToInt(e -> e.getItem().getCount()).sum();
+    }
+    @GameTest(template="empty",templateNamespace="principia_test",timeoutTicks=945)
+    public static void mill(GameTestHelper h) {
+        ServerLevel level = h.getLevel();
+        var p = h.makeMockServerPlayerInLevel();
+        p.setGameMode(GameType.CREATIVE);
+        BlockPos site = h.absolutePos(new BlockPos(7,2,7));
+        var cp = new ChunkPos(site);
+        BlockPos roll = new BlockPos(Math.clamp(site.getX(),cp.getMinBlockX()+3,cp.getMaxBlockX()-1),
+                site.getY(),Math.clamp(site.getZ(),cp.getMinBlockZ()+1,cp.getMaxBlockZ()-1));
+        BlockPos exit=roll.south(), motor=roll.west(3), support=roll.east().north(), gear=roll.above().west(2);
+        p.setPos(roll.getX()+.5,roll.getY(),roll.getZ()-3.5);
+        for(int x=-3;x<=1;x++) for(int z=-2;z<=2;z++) level.setBlockAndUpdate(roll.offset(x,-1,z),Blocks.STONE.defaultBlockState());
+        use(p,roll.below(),"mill_plan",false);
+        h.assertTrue(level.getBlockState(roll).is(net.minecraft.world.level.block.Block.byItem(item("roll"))),"Plan did not place roll");
+        var frame=level.getBlockState(support); var power=level.getBlockState(motor); var teeth=level.getBlockState(gear);
+        use(p,roll,null,false);
+        var menu=p.containerMenu;
+        h.assertTrue(menu!=p.inventoryMenu && menu.stillValid(p),"No mill screen");
+        h.assertTrue(!menu.clickMenuButton(p,99),"Unexpected action");
+        int before=p.getInventory().countItem(item("hot_billet"));
+        h.assertTrue(menu.clickMenuButton(p,3) && p.getInventory().countItem(item("hot_billet"))==before-1,"Menu feed did not consume one");
+        h.assertTrue(!menu.clickMenuButton(p,0),"Changed gap under load");
+        h.runAtTickTime(4,()->{
+            int n=p.getInventory().countItem(item("hot_billet"));
+            menu.clickMenuButton(p,2); menu.clickMenuButton(p,2);
+            h.assertTrue(p.getInventory().countItem(item("hot_billet"))==n+1,"Cancel lost or duplicated");
+            menu.clickMenuButton(p,3);
+        });
+        h.runAtTickTime(46,()->{
+            h.assertTrue(drops(level,exit,"steel_plate_20mm")==1,"Expected a 20 mm entity at outlet");
+            h.assertTrue(menu.clickMenuButton(p,0),"10 mm not accepted");
+            p.closeContainer();
+            use(p,motor,"wrench",true);
+            use(p,roll,"hot_billet",false);
+        });
+        h.runAtTickTime(87,()->{
+            h.assertTrue(drops(level,exit,"steel_plate_10mm")==0 && speed(level,roll)==0,"Expected low torque stall");
+            use(p,motor,"wrench",true);
+            level.setBlockAndUpdate(exit,Blocks.STONE.defaultBlockState());
+        });
+        h.runAtTickTime(144,()->{
+            h.assertTrue(drops(level,exit,"steel_plate_10mm")==0,"Ejected into obstacle");
+            h.assertTrue(level.getBlockEntity(roll).getUpdateTag(level.registryAccess()).getInt("indicator")==10,"Missing blocked plate");
+            level.removeBlock(exit,false);
+        });
+        h.runAtTickTime(150,()->{
+            h.assertTrue(drops(level,exit,"steel_plate_10mm")==1,"No automatic release after clearing outlet");
+            h.assertTrue(Math.abs(speed(level,roll))>0,"Idle mill not rotating");
+            level.removeBlock(support,false);
+        });
+        h.runAtTickTime(152,()->{
+            h.assertTrue(speed(level,roll)==0 && speed(level,roll.above())==0,"Broken support did not brake");
+            level.setBlockAndUpdate(support,frame);
+        });
+        h.runAtTickTime(161,()->{
+            h.assertTrue(Math.abs(speed(level,roll))>0,"Did not restart after repair");
+            level.removeBlock(gear,false);
+        });
+        h.runAtTickTime(163,()->{
+            h.assertTrue(speed(level,roll)==0 && speed(level,roll.above())==0,"Broken gear did not brake");
+            level.setBlockAndUpdate(gear,teeth);
+        });
+        h.runAtTickTime(176,()->{
+            use(p,roll,"hot_billet",false);
+            level.removeBlock(motor,false);
+        });
+        h.runAtTickTime(179,()->{
+            h.assertTrue(speed(level,roll)==0 && speed(level,roll.above())==0,"No motor but still rotating");
+            use(p,roll,null,false);
+            int n=p.getInventory().countItem(item("hot_billet"));
+            p.containerMenu.clickMenuButton(p,2);
+            h.assertTrue(p.getInventory().countItem(item("hot_billet"))==n+1,"Could not take after power loss");
+            p.closeContainer();
+            level.setBlockAndUpdate(motor,power);
+        });
+        h.runAtTickTime(190,()->{
+            use(p,roll,"hot_billet",false);
+            use(p,roll,null,false);
+            level.removeBlock(roll.above(),false);
+            h.assertTrue(!p.containerMenu.clickMenuButton(p,2),"Stale menu accepted");
+        });
+        h.runAtTickTime(196,()->{
+            h.assertTrue(speed(level,roll)==0,"Single roll still moving");
+            h.assertTrue(drops(level,roll,"hot_billet")==1,"Dismantle refund missing or duplicated");
+            h.assertTrue(drops(level,exit,"steel_plate_20mm")==1 && drops(level,exit,"steel_plate_10mm")==1,"Duplicate plate");
+            level.setBlockAndUpdate(roll.above(),level.getBlockState(roll));
+            level.setBlockAndUpdate(exit,Blocks.STONE.defaultBlockState());
+            use(p,roll,"hot_billet",false);
+        });
+        h.runAtTickTime(244,()->{
+            h.assertTrue(level.getBlockEntity(roll).getUpdateTag(level.registryAccess()).getInt("indicator")==20,"No blocked plate to recover");
+            use(p,roll,null,false);
+            int n=p.getInventory().countItem(item("steel_plate_20mm"));
+            p.containerMenu.clickMenuButton(p,2);
+            p.containerMenu.clickMenuButton(p,2);
+            h.assertTrue(p.getInventory().countItem(item("steel_plate_20mm"))==n+1,"Manual outlet claim lost or duplicated");
+            p.closeContainer();
+            use(p,roll,"hot_billet",false);
+        });
+        h.runAtTickTime(291,()->{
+            h.assertTrue(level.getBlockEntity(roll).getUpdateTag(level.registryAccess()).getInt("indicator")==20,"Blocked plate disappeared");
+            level.removeBlock(roll,false);
+            level.removeBlock(roll.above(),false);
+        });
+        h.runAtTickTime(296,()->{
+            h.assertTrue(drops(level,exit,"steel_plate_20mm")==2,"Dismantling trapped or duplicated blocked plate");
+            level.removeBlock(exit,false);
+            level.setBlockAndUpdate(roll,net.minecraft.world.level.block.Block.byItem(item("roll")).defaultBlockState());
+            level.setBlockAndUpdate(roll.above(),level.getBlockState(roll));
+            for (var e:level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,new net.minecraft.world.phys.AABB(roll).inflate(4))) e.discard();
+            use(p,roll,null,false);
+            var panel=p.containerMenu;
+            h.assertTrue(!panel.clickMenuButton(p,1000) && !panel.clickMenuButton(p,1201),"Invalid gap accepted");
+            h.assertTrue(panel.clickMenuButton(p,1166) && panel.clickMenuButton(p,22),"Set / step to 16.5 mm");
+            h.assertTrue(!panel.clickMenuButton(p,8),"Live reversal allowed");
+            p.getInventory().add(new ItemStack(item("hot_billet")));
+            h.assertTrue(panel.clickMenuButton(p,3),"Cannot load stock");
+        });
+        h.runAtTickTime(300,()->{
+            h.assertTrue(p.containerMenu.clickMenuButton(p,6),"No emergency stop");
+            h.assertTrue(!p.containerMenu.clickMenuButton(p,4),"Cannot bypass latch");
+        });
+        h.runAtTickTime(320,()->{
+            var panel=p.containerMenu;
+            h.assertTrue(speed(level,roll)==0 && !panel.clickMenuButton(p,1190),"Emergency stop or gap interlock");
+            h.assertTrue(panel.clickMenuButton(p,7) && !panel.clickMenuButton(p,8),"Reset / loaded reversal");
+        });
+        h.runAtTickTime(325,()->{
+            var panel=p.containerMenu;
+            h.assertTrue(speed(level,roll)==0 && panel.clickMenuButton(p,4),"Reset restarted unexpectedly");
+            h.assertTrue(panel.clickMenuButton(p,5),"Finish and stop");
+        });
+        h.runAtTickTime(395,()->{
+            var panel=p.containerMenu;
+            h.assertTrue(speed(level,roll)==0 && drops(level,exit,"workpiece")==1,"Expected custom gauge and idle stop");
+            var e=level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,new net.minecraft.world.phys.AABB(exit).inflate(1),a->a.getItem().is(item("workpiece"))).getFirst();
+            h.assertTrue(e.getItem().getHoverName().getString().contains("16.5 mm"),"Lost custom gauge");
+            var stack=e.getItem().copy();
+            // Optional two-boot check on the same isolated GameTest world, outside the reset volume.
+            String pass=System.getProperty("principia.test.restart", "");
+            if (!pass.isEmpty()) {
+                // The GameTest origin is randomized for each JVM. Keep the fixture in one known chunk.
+                BlockPos store=new BlockPos(Integer.getInteger("principia.test.x", 8), 6, Integer.getInteger("principia.test.z", 8));
+                level.getChunkAt(store);
+                if (pass.equals("write")) {
+                    h.assertTrue(level.isEmptyBlock(store),"Restart fixture occupied");
+                    level.setBlockAndUpdate(store,Blocks.CHEST.defaultBlockState());
+                    var box=(net.minecraft.world.level.block.entity.ChestBlockEntity)level.getBlockEntity(store);
+                    box.setItem(0,stack.copy());
+                    box.setChanged();
+                    System.out.println("PRINCIPIA RESTART: stored 16.5 mm plate at "+store);
+                } else if (pass.equals("read")) {
+                    h.assertTrue(level.getBlockEntity(store) instanceof net.minecraft.world.level.block.entity.ChestBlockEntity,"Missing chest on restart at "+store);
+                    var box=(net.minecraft.world.level.block.entity.ChestBlockEntity)level.getBlockEntity(store);
+                    h.assertTrue(ItemStack.matches(stack,box.getItem(0)),"Plate parameters changed after restart");
+                    e.setItem(box.removeItemNoUpdate(0));
+                    level.removeBlock(store,false);
+                    System.out.println("PRINCIPIA RESTART: reloaded plate for reverse pass");
+                }
+            }
+            e.setNoPickUpDelay();
+            e.playerTouch(p);
+            int slot=p.getInventory().findSlotMatchingItem(stack);
+            h.assertTrue(slot>=0 && !e.isAlive(),"Could not pick up custom plate");
+            var chest=new net.minecraft.world.level.block.entity.ChestBlockEntity(roll,Blocks.CHEST.defaultBlockState());
+            chest.setItem(0,p.getInventory().removeItemNoUpdate(slot));
+            var saved=chest.saveWithoutMetadata(level.registryAccess());
+            var reloaded=new net.minecraft.world.level.block.entity.ChestBlockEntity(roll,Blocks.CHEST.defaultBlockState());
+            reloaded.loadWithComponents(saved,level.registryAccess());
+            var recovered=reloaded.removeItemNoUpdate(0);
+            h.assertTrue(ItemStack.matches(stack,recovered),"Changed parameters in chest save/load");
+            var drop=new net.minecraft.world.entity.item.ItemEntity(level,exit.getX()+.5,exit.getY()+.3,exit.getZ()+.5,recovered);
+            drop.setDeltaMovement(Vec3.ZERO); drop.setNoPickUpDelay(); level.addFreshEntity(drop);
+            h.assertTrue(panel.clickMenuButton(p,8) && panel.clickMenuButton(p,0) && panel.clickMenuButton(p,4),"Reverse for second pass");
+            h.assertTrue(panel.clickMenuButton(p,9),"Enable intake");
+        });
+        h.runAtTickTime(465,()->{
+            h.assertTrue(speed(level,roll)<0 && drops(level,exit,"workpiece")==0,"Reverse auto feed did not eat plate");
+            h.assertTrue(level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,new net.minecraft.world.phys.AABB(roll.north()).inflate(.4),a->a.getItem().is(item("steel_plate_10mm"))).size()==1,"Wrong exit after second pass");
+            h.assertTrue(p.containerMenu.clickMenuButton(p,5),"Stop");
+        });
+        h.runAtTickTime(471,()->{
+            var panel=p.containerMenu;
+            h.assertTrue(panel.clickMenuButton(p,8) && panel.clickMenuButton(p,1199),"19.9 setting");
+            var port=level.getCapability(net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK,roll,Direction.NORTH);
+            ItemStack test=new ItemStack(item("hot_billet"),2);
+            h.assertTrue(port!=null && port.insertItem(0,test,true).getCount()==2,"Feeding when stopped");
+            h.assertTrue(panel.clickMenuButton(p,4) && port.insertItem(0,test,true).getCount()==1 && test.getCount()==2,"Simulated insert mutated stack");
+            h.assertTrue(port.insertItem(0,new ItemStack(item("steel_plate_10mm")),false).getCount()==1,"Accepted too thin stock");
+            level.setBlockAndUpdate(roll.north(),Blocks.HOPPER.defaultBlockState().setValue(net.minecraft.world.level.block.HopperBlock.FACING,Direction.SOUTH));
+            var hopper=(net.minecraft.world.level.block.entity.HopperBlockEntity)level.getBlockEntity(roll.north());
+            hopper.setItem(0,test);
+            level.setBlockAndUpdate(exit,Blocks.STONE.defaultBlockState());
+        });
+        h.runAtTickTime(537,()->{
+            var hopper=(net.minecraft.world.level.block.entity.HopperBlockEntity)level.getBlockEntity(roll.north());
+            h.assertTrue(hopper.getItem(0).getCount()==1,"Hopper failed or overfed blocked mill");
+            // Manual recovery must disable the intake before the hopper can refill it.
+            p.containerMenu.clickMenuButton(p,2);
+            h.assertTrue(p.getInventory().items.stream().anyMatch(s -> s.is(item("workpiece")) && s.getHoverName().getString().contains("19.9 mm")),"19.9 rounded to 20 or lost");
+        });
+        h.runAtTickTime(552,()->{
+            var hopper=(net.minecraft.world.level.block.entity.HopperBlockEntity)level.getBlockEntity(roll.north());
+            h.assertTrue(hopper.getItem(0).getCount()==1,"Manual recovery immediately refilled the mill");
+            var panel=p.containerMenu;
+            // Keep one billet and the 19.9 plate so the next lower gauge is unambiguous.
+            for (int i=0;i<p.getInventory().items.size();i++)
+                if (p.getInventory().items.get(i).is(item("steel_plate_20mm"))) p.getInventory().setItem(i,ItemStack.EMPTY);
+            h.assertTrue(panel.clickMenuButton(p,10) && panel.clickMenuButton(p,1165) && panel.clickMenuButton(p,3),"Select custom plate for reroll");
+            h.assertTrue(panel.clickMenuButton(p,6),"Pause reroll");
+        });
+        h.runAtTickTime(560,()->{
+            var inv=p.getInventory();
+            int count=inv.countItem(item("workpiece"));
+            p.containerMenu.clickMenuButton(p,2);
+            h.assertTrue(inv.countItem(item("workpiece"))==count+1,"Interrupted reroll did not return the input plate");
+            p.closeContainer();
+            inv.clearContent();
+            inv.setItem(1,new ItemStack(item("hand_shear")));
+            openShear(p,new ItemStack(item("hot_billet")));
+            h.assertTrue(p.containerMenu==p.inventoryMenu,"25 mm stock sheared");
+            inv.setItem(1,ItemStack.EMPTY);
+            openShear(p,new ItemStack(item("steel_plate_10mm")));
+            h.assertTrue(p.containerMenu==p.inventoryMenu,"Missing tool allowed");
+            inv.setItem(1,new ItemStack(item("hand_shear")));
+            openShear(p,new ItemStack(item("steel_plate_10mm")));
+            var shear=p.containerMenu;
+            inv.setItem(1,ItemStack.EMPTY);
+            h.assertTrue(!shear.clickMenuButton(p,500),"Tool removed after preview");
+            inv.setItem(1,new ItemStack(item("hand_shear")));
+            h.assertTrue(shear!=p.inventoryMenu && !shear.clickMenuButton(p,0) && !shear.clickMenuButton(p,2500)
+                    && !shear.clickMenuButton(p,2501),"Invalid position accepted");
+            for(int i=2;i<36;i++) inv.setItem(i,new ItemStack(net.minecraft.world.item.Items.STONE,64));
+            h.assertTrue(!shear.clickMenuButton(p,500) && inv.countItem(item("steel_plate_10mm"))==1,"Full bag lost input");
+            for(int i=2;i<36;i++) inv.setItem(i,ItemStack.EMPTY);
+            h.assertTrue(shear.clickMenuButton(p,500) && !shear.clickMenuButton(p,500),"Repeated cut command");
+            h.assertTrue(inv.countItem(item("cut_steel_plate_10mm"))==1 && inv.countItem(item("long_steel_plate"))==1
+                    && p.getMainHandItem().getHoverName().getString().contains("2000 mm"),"First cut not 500 + 2000");
+            ItemStack first=p.getMainHandItem().copy();
+            for(int n=1;n<4;n++) {
+                h.assertTrue(shear.clickMenuButton(p,(n<<18)+500),"Cut failed: "+n);
+                h.assertTrue(!ItemStack.isSameItemSameComponents(first,p.getMainHandItem()),"Different lengths stack");
+            }
+            h.assertTrue(inv.countItem(item("cut_steel_plate_10mm"))==5 && inv.countItem(item("long_steel_plate"))==0
+                    && p.getMainHandItem().getComponentsPatch().isEmpty(),"Expected 5 plain catalogue IDs");
+            p.closeContainer();
+            h.assertTrue(!shear.clickMenuButton(p,(4<<18)+200),"Closed shear still valid");
+            openShear(p,new ItemStack(item("steel_plate_10mm"),2));
+            h.assertTrue(p.containerMenu.clickMenuButton(p,500) && inv.countItem(item("steel_plate_10mm"))==1
+                    && inv.items.stream().anyMatch(s->ItemStack.matches(first,s)),"Stacked input or identical lengths broken");
+            h.assertTrue(p.containerMenu.clickMenuButton(p,(1<<18)+500) && inv.countItem(item("steel_plate_10mm"))==1
+                    && inv.items.stream().anyMatch(s->s.is(item("long_steel_plate")) && s.getHoverName().getString().contains("1500 mm")),"Lost track of tail with stacked source");
+            p.closeContainer();
+            openShear(p,new ItemStack(item("steel_plate_20mm")));
+            h.assertTrue(p.containerMenu.clickMenuButton(p,500) && inv.countItem(item("cut_steel_plate_20mm"))==1
+                    && p.getMainHandItem().getHoverName().getString().contains("750 mm"),"alpha.3 20 mm plate migration");
+            p.closeContainer();
+            var old=new ItemStack(item("rolled_steel"));
+            net.minecraft.world.item.component.CustomData.update(net.minecraft.core.component.DataComponents.CUSTOM_DATA,old,t->t.putInt("principia_gauge",165));
+            openShear(p,old);
+            h.assertTrue(p.containerMenu.clickMenuButton(p,500) && p.getMainHandItem().is(item("workpiece"))
+                    && p.getMainHandItem().getHoverName().getString().contains("1015.152"),"Legacy non-standard plate shortened or rounded");
+            p.closeContainer();
+            inv.clearContent(); inv.setItem(1,new ItemStack(item("hand_shear")));
+            openShear(p,new ItemStack(item("steel_plate_10mm")));
+            h.assertTrue(p.containerMenu.clickMenuButton(p,200),"Cut 200");
+            for(int n=1;n<=4;n++) h.assertTrue(p.containerMenu.clickMenuButton(p,(n<<18)+500),"Cut 2300");
+            var tail=p.getMainHandItem();
+            h.assertTrue(inv.countItem(item("cut_steel_plate_10mm"))==4 && inv.countItem(item("workpiece"))==2
+                    && tail.is(item("workpiece")) && tail.getHoverName().getString().contains("300 mm"),"Wrong remainder");
+            p.closeContainer();
+            level.removeBlock(exit,false);
+            var hopper=(net.minecraft.world.level.block.entity.HopperBlockEntity)level.getBlockEntity(roll.north());
+            hopper.clearContent(); level.removeBlock(roll.north(),false);
+            for(var e:level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,new net.minecraft.world.phys.AABB(roll).inflate(4))) e.discard();
+            var hit=new BlockHitResult(Vec3.atCenterOf(roll),Direction.UP,roll,false);
+            var saved=ItemStack.parse(level.registryAccess(),tail.save(level.registryAccess())).orElseThrow();
+            use(p,roll,null,false);
+            var panel=p.containerMenu;
+            h.assertTrue(panel.clickMenuButton(p,7) && panel.clickMenuButton(p,1050) && panel.clickMenuButton(p,4),"Reset for reroll");
+            p.closeContainer();
+            p.setItemInHand(InteractionHand.MAIN_HAND,saved);
+            p.gameMode.useItemOn(p,level,saved,InteractionHand.MAIN_HAND,hit);
+            h.assertTrue(p.getMainHandItem().isEmpty(),"Hand feed of 300 mm offcut did not consume input");
+        });
+        h.runAtTickTime(650,()->{
+            var entities=level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,new net.minecraft.world.phys.AABB(exit).inflate(1),e -> e.getItem().is(item("workpiece")));
+            h.assertTrue(entities.size()==1,"Rerolled offcut not ejected");
+            var result=entities.getFirst().getItem();
+            var text=result.getHoverName().getString();
+            var tag=result.get(net.minecraft.core.component.DataComponents.CUSTOM_DATA).copyTag().getCompound("principia:workpiece");
+            h.assertTrue(result.getCount()==1 && text.contains("5.0 mm") && text.contains("600 mm") && tag.getInt("units")==30000,"Offcut gained mass: "+text);
+            entities.getFirst().discard();
+            // Add one gear, roll and two supported bearings to the existing lower drive.
+            for (int x=-2;x<=1;x++) {
+                var q=roll.offset(x,0,0);
+                level.setBlockAndUpdate(q.above(2),level.getBlockState(q));
+            }
+            for (int x:new int[]{-1,1}) level.setBlockAndUpdate(roll.offset(x,2,-1),frame);
+            use(p,roll,null,false);
+            h.assertTrue(p.containerMenu.clickMenuButton(p,1),"Lower 20 mm gap");
+            p.closeContainer();
+            use(p,roll.above(2),null,false);
+            h.assertTrue(p.containerMenu.clickMenuButton(p,0),"Upper 10 mm gap");
+            p.closeContainer();
+            use(p,roll,"hot_billet",false);
+        });
+        BlockPos middle=roll.above(), top=roll.above(2), upperExit=middle.north();
+        h.runAtTickTime(700,()->{
+            h.assertTrue(speed(level,roll)>0 && speed(level,middle)<0 && speed(level,top)>0,"Bad three-roll kinematics");
+            var plates=level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                    new net.minecraft.world.phys.AABB(exit),e->e.getItem().is(item("steel_plate_20mm")));
+            h.assertTrue(plates.size()==1 && plates.getFirst().getItem().getCount()==1,"No 20 mm lower pass at +Z");
+            var plate=plates.getFirst().getItem().copy(); plates.getFirst().discard();
+            level.setBlockAndUpdate(upperExit,Blocks.STONE.defaultBlockState());
+            p.setItemInHand(InteractionHand.MAIN_HAND,plate);
+            plate.useOn(new UseOnContext(p,InteractionHand.MAIN_HAND,new BlockHitResult(Vec3.atCenterOf(top),Direction.SOUTH,top,false)));
+            h.assertTrue(p.getMainHandItem().isEmpty(),"Upper nip did not accept 20 mm plate");
+        });
+        h.runAtTickTime(780,()->{
+            int indicator=level.getBlockEntity(middle).getUpdateTag(level.registryAccess()).getInt("indicator");
+            h.assertTrue(indicator==-10 && drops(level,upperExit,"steel_plate_10mm")==0,"Upper pass failed at -Z: indicator="+indicator);
+            level.removeBlock(upperExit,false);
+        });
+        h.runAtTickTime(794,()->{
+            var plates=level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                    new net.minecraft.world.phys.AABB(roll.north()),e->e.getItem().is(item("steel_plate_10mm")));
+            h.assertTrue(plates.size()==1 && drops(level,roll,"steel_plate_10mm")==1,"No unique 10 mm return plate at -Z");
+            plates.getFirst().discard();
+            var high=new BlockHitResult(Vec3.atCenterOf(middle).add(0,.3,.5),Direction.SOUTH,middle,false);
+            var low=new BlockHitResult(Vec3.atCenterOf(middle).add(0,-.3,.5),Direction.SOUTH,middle,false);
+            level.getBlockState(middle).useWithoutItem(level,p,high);
+            h.assertTrue(p.containerMenu.stillValid(p) && p.containerMenu.clickMenuButton(p,9),"Upper half menu");
+            var south=level.getCapability(net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK,middle,Direction.SOUTH);
+            var north=level.getCapability(net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK,middle,Direction.NORTH);
+            var test=new ItemStack(item("steel_plate_20mm"));
+            h.assertTrue(!north.insertItem(0,test,true).isEmpty() && south.insertItem(0,test,true).isEmpty(),"Wrong shared hopper port");
+            h.assertTrue(south.insertItem(0,test,false).isEmpty(),"Upper feed refused");
+            p.closeContainer();
+            level.getBlockState(middle).useWithoutItem(level,p,low);
+            h.assertTrue(p.containerMenu.clickMenuButton(p,1),"Lower half selected occupied upper nip");
+            h.assertTrue(p.containerMenu.clickMenuButton(p,6),"Emergency from lower");
+        });
+        h.runAtTickTime(802,()->{
+            h.assertTrue(speed(level,top)==0 && speed(level,roll)==0,"Train brake failed");
+            p.closeContainer();
+            use(p,top,null,false);
+            h.assertTrue(!p.containerMenu.clickMenuButton(p,4) && p.containerMenu.clickMenuButton(p,7),"Upper emergency latch");
+            h.assertTrue(p.containerMenu.clickMenuButton(p,4),"Shared restart");
+            p.closeContainer();
+            use(p,roll,null,false);
+            h.assertTrue(p.containerMenu.clickMenuButton(p,5),"Finish via idle lower nip");
+        });
+        h.runAtTickTime(890,()->{
+            h.assertTrue(speed(level,top)==0 && drops(level,roll,"steel_plate_10mm")==1,"Finish stopped before upper completed");
+            h.assertTrue(!p.containerMenu.clickMenuButton(p,8),"Individual reverse on shared train");
+            h.assertTrue(p.containerMenu.clickMenuButton(p,4),"Start lower");
+            p.closeContainer();
+            var stock=new ItemStack(item("hot_billet"));
+            p.setItemInHand(InteractionHand.MAIN_HAND,stock);
+            var high=new BlockHitResult(Vec3.atCenterOf(middle).add(0,.3,.5),Direction.SOUTH,middle,false);
+            stock.useOn(new UseOnContext(p,InteractionHand.MAIN_HAND,high));
+            h.assertTrue(p.getMainHandItem().isEmpty(),"Shared roll hand feed");
+            int beforeReturn=p.getInventory().countItem(item("hot_billet"));
+            p.setShiftKeyDown(true);
+            level.getBlockState(middle).useWithoutItem(level,p,high);
+            h.assertTrue(p.getInventory().countItem(item("hot_billet"))==beforeReturn+1,"Middle upper half refund");
+            p.setShiftKeyDown(false);
+            h.succeed();
+        });
+    }
+}

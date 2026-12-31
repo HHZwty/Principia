@@ -57,6 +57,17 @@ public record Workpiece(Material material, double width, double thickness,
         return Math.round(mg);
     }
 
+    public record Cut(Workpiece head, Workpiece tail) {}
+
+    /** 横向剪断一件连续材料，零切缝；设备另行判断刀具能力。 */
+    public java.util.Optional<Cut> shear(double atM) {
+        double rest = length - atM;
+        if (material.brittle || !(atM > 0 && rest > 0 && rest < length)) return java.util.Optional.empty();
+        return java.util.Optional.of(new Cut(
+                new Workpiece(material, width, thickness, atM, temperatureC),
+                new Workpiece(material, width, thickness, rest, temperatureC)));
+    }
+
     public double particleSize() {
         return material.brittle ? thickness : 0;
     }

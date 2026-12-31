@@ -1,0 +1,23 @@
+{
+  "item.principia.mill_plan": "Rolling Mill Plan",
+  "item.principia.wrench": "Inspection Wrench",
+  "item.principia.rolled_steel": "Legacy Rolled Steel",
+  "item.principia.hand_shear": "Hand Plate Shear",
+  "item.principia.cut_steel_plate_10mm": "Standard Steel Plate · 10 mm",
+  "item.principia.cut_steel_plate_20mm": "Standard Steel Plate · 20 mm",
+  "item.principia.long_steel_plate": "Long Steel Plate",
+  "item.principia.workpiece": "Industrial Workpiece",
+  "item.principia.hot_billet": "Hot Steel Billet · 25 mm",
+  "item.principia.steel_plate_20mm": "Long Steel Plate · 20 mm",
+  "item.principia.steel_plate_10mm": "Long Steel Plate · 10 mm",
+  "block.principia.motor": "Creative Motor",
+  "block.principia.frame": "Support Frame",
+  "block.principia.bearing": "Bearing",
+  "block.principia.shaft": "Shaft",
+  "block.principia.flywheel": "Flywheel",
+  "block.principia.roll": "Smooth Roll",
+  "block.principia.gear_20": "20-Tooth Gear",
+  "block.principia.gear_40": "40-Tooth Gear",
+  "block.principia.gear_60": "60-Tooth Gear",
+  "tab.principia.workshop": "PRINCIPIA · Workshop"
+}
