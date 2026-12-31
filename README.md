@@ -2,7 +2,7 @@
 
 [项目简介 · 第二版（可独立转发）](docs/PRINCIPIA-v2.md) · [蓝图与封装路线](PLAN.md#packaging)
 
-**M2 试玩 · Minecraft 1.21.1 + NeoForge 21.1.228**：[工件识别、连轧、旋剪与构建说明](minecraft/README.md)。放入 `mods` 的是 `principia-0.1.0-alpha.17+mc1.21.1.jar`，不是 `principia-core.jar`。参见[更新日志](CHANGELOG.md)。
+**M2 试玩 · Minecraft 1.21.1 + NeoForge 21.1.228**：[双人退料、工件识别、连轧与构建说明](minecraft/README.md)。放入 `mods` 的是 `principia-0.1.0-alpha.18+mc1.21.1.jar`，不是 `principia-core.jar`。参见[更新日志](CHANGELOG.md)。
 
 独立机械仿真内核的最近验收版为 M1 · v0.0.4-m1。下方命令仅构建和测试内核。
 
@@ -32,4 +32,4 @@
 
 `main` 只收已验收的大版本。新功能从 `develop` 开短分支，测试和 PR 互审通过后再合入 `develop`；积累较大变动且稳定后再合入 `main`。prototype-pre-m0 对应原始代码，v0.0.1-m0 对应第一份可复现实验基线。对照旧版时可用 git worktree add --detach ../principia-reference v0.0.1-m0，避免覆盖当前工作。build 目录只放本地结果，里程碑数据保存到 docs 下的独立目录。
 
-M2 的试玩包可先在开发分支打注释标签，不等同于 main 的里程碑验收。每次发包同步更新 `CHANGELOG.md`、试玩说明与此处的文件名。版本以 `minecraft/src/main/resources/META-INF/neoforge.mods.toml` 的 `version` 为准，Gradle 与离线脚本都读取该值并追加 `+mc1.21.1`。运行内核回归、资源检查、模组构建与隔离 GameTest 后，对确认过的提交打 `v<版本号>` 标签；不覆盖已发布标签，不把 JAR 放进 Git。预览版基线 `v0.1.0-alpha.5`；工程观测版 `v0.1.0-alpha.7`，四面轧制与输送带版 `v0.1.0-alpha.9`，机械剪板机版 `v0.1.0-alpha.10`，双轴旋剪版 `v0.1.0-alpha.11`，剪板机控制台与自动送料版 `v0.1.0-alpha.12`，带传动与多机架轧制版 `v0.1.0-alpha.13`，无级变速箱版 `v0.1.0-alpha.14`，双架连轧版 `v0.1.0-alpha.15`，多架连轧版 `v0.1.0-alpha.16`，工件识别版 `v0.1.0-alpha.17`。alpha.6 和 alpha.8 的计划内容合入 alpha.9，没有单独发包。
+M2 的试玩包可先在开发分支打注释标签，不等同于 main 的里程碑验收。每次发包同步更新 `CHANGELOG.md`、试玩说明与此处的文件名。版本以 `minecraft/src/main/resources/META-INF/neoforge.mods.toml` 的 `version` 为准，Gradle 与离线脚本都读取该值并追加 `+mc1.21.1`。运行内核回归、资源检查、模组构建与隔离 GameTest 后，对确认过的提交打 `v<版本号>` 标签；不覆盖已发布标签，不把 JAR 放进 Git。预览版基线 `v0.1.0-alpha.5`；工程观测版 `v0.1.0-alpha.7`，四面轧制与输送带版 `v0.1.0-alpha.9`，机械剪板机版 `v0.1.0-alpha.10`，双轴旋剪版 `v0.1.0-alpha.11`，剪板机控制台与自动送料版 `v0.1.0-alpha.12`，带传动与多机架轧制版 `v0.1.0-alpha.13`，无级变速箱版 `v0.1.0-alpha.14`，双架连轧版 `v0.1.0-alpha.15`，多架连轧版 `v0.1.0-alpha.16`，工件识别版 `v0.1.0-alpha.17`，双人工位操作版 `v0.1.0-alpha.18`。alpha.6 和 alpha.8 的计划内容合入 alpha.9，没有单独发包。
