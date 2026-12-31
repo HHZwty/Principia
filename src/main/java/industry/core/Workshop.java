@@ -76,7 +76,7 @@ public final class Workshop {
     private Map<Lane, Station> stations = new LinkedHashMap<>();
     private List<Nip> nips = List.of();
     private final DriveNetwork drive = new DriveNetwork();
-    private final Map<Pos, Part> edits = new LinkedHashMap<>();
+    private Map<Pos, Part> edits = new LinkedHashMap<>();
     private int lastTouched;
     private long ticks;
     private final List<Tachometer> instruments = new ArrayList<>();
@@ -258,7 +258,8 @@ public final class Workshop {
             changed.add(pos);
             geometry |= affectsGeometry(old) || affectsGeometry(part);
         }
-        edits.clear();
+        // 初始批量建厂后释放大表，避免之后每次孤立编辑都扫描其空桶。
+        edits = new LinkedHashMap<>();
         lastTouched = changed.isEmpty() ? 0 : drive.update(parts,changed,replaced);
         if (changed.isEmpty()) return;
         if (geometry) rebuildStations();

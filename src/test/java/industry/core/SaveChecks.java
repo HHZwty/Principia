@@ -108,10 +108,32 @@ final class SaveChecks {
         check(b.confirm(fresh,2).isEmpty(),"repeated ack");
     }
 
+    /** 增量编辑和读档时的全图编译必须给出相同的机械分量与后续运动。 */
+    private static void edits() throws IOException {
+        var rng = new java.util.Random(38031);
+        Workshop w = new Workshop();
+        Part[] options = {null,Part.gear(X,40),Part.gear(X,20),Part.gear(X,60),
+                Part.motor(X,3,2000),Part.shaft(X),Part.flywheel(X,20),Part.belt(X,.2),
+                Part.belt(X,.4),Part.shaft(Y),Part.frame(),Part.bearing(X)};
+        for (int step=0; step<80; step++) {
+            for (int i=0; i<6; i++) {
+                Pos p = new Pos(rng.nextInt(6),rng.nextInt(4),rng.nextInt(3));
+                Part part = options[rng.nextInt(options.length)];
+                if (part==null) w.remove(p); else w.place(p,part);
+            }
+            w.commit();
+            Workshop copy = Workshop.restore(w.snapshot());
+            w.tick();
+            copy.tick();
+            same(w,copy);
+        }
+    }
+
     static void run() throws IOException {
         resume();
         blocked();
         handoff();
+        edits();
         System.out.println("PASS save/load, 120 identical ticks, corruption, blocked exit, refunds and stale offers");
     }
 }

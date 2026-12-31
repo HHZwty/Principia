@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.LinkedHashSet;
 
 /** 每个刚性连通分量只有一个转动自由度。所有轴的正方向均取对应坐标轴的正向。 */
 final class DriveNetwork {
@@ -17,7 +16,7 @@ final class DriveNetwork {
     private record Motion(double speed, double angle) {}
 
     private final Map<Pos, Member> members = new HashMap<>();
-    private final Set<Rotor> rotors = new LinkedHashSet<>();
+    private final ArrayList<Rotor> rotors = new ArrayList<>();
 
     /** 断开旧分量，沿新边吸收相邻分量，再从受影响的全部坐标重建，包含断轴两侧。 */
     int update(Map<Pos,Part> parts, Set<Pos> edited, Set<Pos> replaced) {
@@ -48,7 +47,12 @@ final class DriveNetwork {
     private void unlink(Pos p, Set<Pos> seeds, Map<Pos,Motion> previous, Set<Pos> replaced) {
         Member old = members.get(p);
         if (old == null) return;
-        rotors.remove(old.rotor);
+        // 各分量独立积分，交换末项可在常数时间内删除并保持数组紧凑。
+        Rotor last = rotors.remove(rotors.size()-1);
+        if (last != old.rotor) {
+            last.slot = old.rotor.slot;
+            rotors.set(last.slot,last);
+        }
         for (Pos q : old.rotor.positions) {
             seeds.add(q);
             if (!replaced.contains(q)) previous.put(q, new Motion(speed(q),angle(q)));
@@ -111,6 +115,7 @@ final class DriveNetwork {
         rotor.forward.prepare();
         rotor.reverse.prepare();
         rotor.positions = ratios.keySet().toArray(Pos[]::new);
+        rotor.slot = rotors.size();
         rotors.add(rotor);
     }
 
@@ -170,20 +175,23 @@ final class DriveNetwork {
 
     void step(double seconds, Map<Pos, Double> resistingTorques) {
         if (!Double.isFinite(seconds) || seconds <= 0) throw new IllegalArgumentException("dt");
-        for (Rotor rotor : rotors) rotor.resistance = 0;
         for (var entry : resistingTorques.entrySet()) {
             double torque = entry.getValue();
             if (torque < 0 || !Double.isFinite(torque)) throw new IllegalArgumentException("torque");
             Member m = members.get(entry.getKey());
             if (m != null) m.rotor.resistance += Math.abs(m.ratio) * torque;
         }
-        for (Rotor rotor : rotors) if (!rotor.locked) {
-            rotor.integrate(seconds);
-            rotor.angle += rotor.omega * seconds;
+        for (Rotor rotor : rotors) {
+            if (!rotor.locked) {
+                rotor.integrate(seconds);
+                rotor.angle += rotor.omega * seconds;
+            }
+            rotor.resistance = 0;
         }
     }
 
     private static final class Rotor {
+        int slot;
         final MotorCurve forward = new MotorCurve();
         final MotorCurve reverse = new MotorCurve();
         Pos[] positions;

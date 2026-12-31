@@ -76,7 +76,7 @@ public final class Benchmark {
             w.commit();
             int count = w.nips().size();
             long elapsed = System.nanoTime()-t;
-            if (count!=mills) throw new AssertionError("rebuild");
+            if (count!=mills || w.lastTouchedPositions()!=10) throw new AssertionError("expected 9 drive members + edit");
             if (i>=0) {
                 rebuildBytes += bytes()-b;
                 rebuild[i] = elapsed;
