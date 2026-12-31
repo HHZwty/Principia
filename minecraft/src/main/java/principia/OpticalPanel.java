@@ -28,7 +28,7 @@ record OpticalPanel(int containerId, BlockPos anchor, int state, int memberCount
                double capPower, double capDose) {}
 
     record LinkRow(BlockPos from, int direction, Optional<BlockPos> hit, int distance,
-                   double flux, int outcome, boolean breakpoint) {}
+                   double flux, int outcome, boolean breakpoint, int actionIndex) {}
 
     private static final Type<OpticalPanel> TYPE = new Type<>(
             ResourceLocation.fromNamespaceAndPath(Principia.ID, "optical_panel"));
@@ -87,6 +87,7 @@ record OpticalPanel(int containerId, BlockPos anchor, int state, int memberCount
             buf.writeDouble(link.flux);
             buf.writeByte(link.outcome);
             buf.writeBoolean(link.breakpoint);
+            buf.writeVarInt(link.actionIndex + 1);
         }
     }, buf -> {
         int container = buf.readVarInt();
@@ -146,8 +147,9 @@ record OpticalPanel(int containerId, BlockPos anchor, int state, int memberCount
             double flux = buf.readDouble();
             int outcome = buf.readUnsignedByte();
             boolean breakpoint = buf.readBoolean();
+            int actionIndex = buf.readVarInt() - 1;
             links.add(new LinkRow(from, direction, Optional.ofNullable(hit), distance,
-                    flux, outcome, breakpoint));
+                    flux, outcome, breakpoint, actionIndex));
         }
         return new OpticalPanel(container, anchor, state, members, sources, sinks, emitted,
                 inflow, absorbed, blocked, escaped, outflow, unstable, unstableFlag,
@@ -210,16 +212,17 @@ record OpticalPanel(int containerId, BlockPos anchor, int state, int memberCount
                     part.emission(), part.response(), capability, capPower, capDose));
         }
         List<LinkRow> links = new ArrayList<>();
+        int linkIndex = 0;
         for (OpticalWorld.Link link : segment.links()) {
             links.add(new LinkRow(OpticalData.block(link.from()), link.direction().ordinal(),
                     link.hit().map(OpticalData::block), link.distance(), link.flux().total(),
-                    link.outcome().ordinal(), world.isBreakpoint(link.from(), link.direction())));
+                    link.outcome().ordinal(), world.isBreakpoint(link.from(), link.direction()), linkIndex++));
         }
         for (OpticalWorld.Boundary boundary : segment.boundaries()) {
             if (boundary.outgoing()) continue;
             links.add(new LinkRow(OpticalData.block(boundary.from()), boundary.direction().ordinal(),
                     Optional.of(OpticalData.block(boundary.target())), 0, boundary.flux().total(),
-                    OpticalWorld.Outcome.TRANSMITTED.ordinal(), true));
+                    OpticalWorld.Outcome.TRANSMITTED.ordinal(), true, -1));
         }
         int state;
         if (segment.unstable()) state = OpticalWorld.State.UNSTABLE.ordinal();

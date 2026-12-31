@@ -20,7 +20,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 /** 光学网络面板的服务端权威：只按锚点所在网络解析，不接收客户端坐标。 */
 final class OpticalMenu extends AbstractContainerMenu {
-    static final int SETTING = 1000, TURN = 2000, ACTION_LIMIT = 512;
+    static final int SETTING = 1000, TURN = 2000, BREAK = 3000, ACTION_LIMIT = 512;
     private final BlockPos seed;
     private final Inventory inv;
     private final ServerLevel server;
@@ -82,6 +82,20 @@ final class OpticalMenu extends AbstractContainerMenu {
         world.commit();
         Optional<OpticalWorld.Segment> segment = world.segmentAt(OpticalData.pos(seed));
         if (segment.isEmpty()) return false;
+        if (id >= BREAK && id < BREAK + ACTION_LIMIT) {
+            int linkIndex = id - BREAK;
+            List<OpticalWorld.Link> links = segment.get().links();
+            if (linkIndex < 0 || linkIndex >= links.size()) return false;
+            OpticalWorld.Link link = links.get(linkIndex);
+            if (link.outcome() != OpticalWorld.Outcome.TRANSMITTED) return false;
+            boolean enabled = !world.isBreakpoint(link.from(), link.direction());
+            if (!world.setBreakpoint(link.from(), link.direction(), enabled)) return false;
+            OpticalData data = OpticalData.of(server);
+            data.setDirty();
+            lastSent = -1;
+            sendPanel();
+            return true;
+        }
         boolean turn;
         int index;
         if (id >= TURN && id < TURN + ACTION_LIMIT) {

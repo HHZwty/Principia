@@ -135,6 +135,7 @@ names={'mill_plan':('试验轧机搭建图','Rolling Mill Plan'),'wrench':('观�
  'kinematics_module':('运动学模块','Kinematics Module'),
  'dynamics_module':('动力学模块','Dynamics Module'),
  'structure_module':('结构分析模块','Structure Analysis Module'),
+ 'optical_module':('光学显示拓展模块','Optical Display Module'),
  'rolled_steel':('旧版非标钢板','Legacy Rolled Steel'),
  'hand_shear':('手动剪板器','Hand Plate Shear'),
  'cut_steel_plate_10mm':('标准钢板 · 10 mm','Standard Steel Plate · 10 mm'),
@@ -219,7 +220,7 @@ for x in (1,9):
     d.line((x+1,6,x+1,8),'#63ece3'); d.line((x+2,6,x+3,6),'#d8ffff')
     d.point((x+3,8),'#59bbb8'); d.line((x+2,10,x+3,10),'#ffb765')
 png('item/engineer_goggles',im)
-for name,color in [('identification','#93dfff'),('kinematics','#60e4c6'),('dynamics','#ffc373'),('structure','#c7adff')]:
+for name,color in [('identification','#93dfff'),('kinematics','#60e4c6'),('dynamics','#ffc373'),('structure','#c7adff'),('optical','#8de6ff')]:
     im,d=icon()
     for x in range(3,14,3): d.rectangle((x,1,x+1,14),'#e4ad66')
     d.rounded_rectangle((1,2,14,13),radius=2,fill='#466274',outline=ink)
@@ -230,8 +231,11 @@ for name,color in [('identification','#93dfff'),('kinematics','#60e4c6'),('dynam
         d.arc((5,5,10,10),5,290,color); d.polygon([(8,7),(10,4),(10,7)],color)
     elif name=='dynamics':
         d.polygon([(8,4),(5,8),(8,8),(6,11),(11,7),(8,7),(10,4)],color)
-    else:
+    elif name=='structure':
         d.line((5,10,5,6,10,6,10,10),color); d.line((5,10,10,6),color); d.line((4,10,11,10),color)
+    else:
+        d.ellipse((4,5,9,10),outline=color); d.line((9,7,13,7),color,2)
+        d.line((10,4,13,4),color); d.line((10,10,13,10),color); d.point((5,7),color)
     png('item/'+name+'_module',im)
 
 # 光路断点器：一条光路加两个铜色断点标记。

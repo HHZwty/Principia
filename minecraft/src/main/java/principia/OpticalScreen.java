@@ -29,6 +29,7 @@ public final class OpticalScreen extends AbstractContainerScreen<OpticalMenu> {
     private Button[] tabButtons;
     private Button prev, next;
     private final Button[][] rowButtons = new Button[ROWS][2];
+    private final Button[] linkButtons = new Button[ROWS];
 
     @SubscribeEvent
     public static void register(RegisterMenuScreensEvent event) {
@@ -81,6 +82,13 @@ public final class OpticalScreen extends AbstractContainerScreen<OpticalMenu> {
             rowButtons[i][1] = addRenderableWidget(Button.builder(Component.literal("转向"),
                     b -> send(OpticalMenu.TURN + page * ROWS + row))
                     .bounds(leftPos + 320, topPos + ROW_START + i * ROW_H + 2, 32, 18).build());
+            linkButtons[i] = addRenderableWidget(Button.builder(Component.literal("断点"), b -> {
+                int linkRow = page * ROWS + row;
+                if (panel != null && linkRow < panel.links().size()) {
+                    int action = panel.links().get(linkRow).actionIndex();
+                    if (action >= 0) send(OpticalMenu.BREAK + action);
+                }
+            }).bounds(leftPos + 286, topPos + ROW_START + i * ROW_H + 2, 66, 18).build());
         }
         updateControls();
     }
@@ -119,6 +127,7 @@ public final class OpticalScreen extends AbstractContainerScreen<OpticalMenu> {
         panel = OpticalPanel.latest(menu.containerId);
         if (panel == null) {
             for (Button[] pair : rowButtons) for (Button b : pair) b.visible = false;
+            for (Button b : linkButtons) b.visible = false;
             prev.active = false;
             next.active = false;
             return;
@@ -134,6 +143,16 @@ public final class OpticalScreen extends AbstractContainerScreen<OpticalMenu> {
             boolean turn = show && usesTurn(OpticalPart.Kind.values()[panel.rows().get(index).kind()]);
             rowButtons[i][1].visible = turn;
             rowButtons[i][1].active = turn;
+
+            boolean showLink = tab == 1 && index < panel.links().size()
+                    && panel.links().get(index).actionIndex() >= 0
+                    && panel.links().get(index).outcome() == OpticalWorld.Outcome.TRANSMITTED.ordinal();
+            linkButtons[i].visible = showLink;
+            linkButtons[i].active = showLink;
+            if (showLink) {
+                linkButtons[i].setMessage(Component.literal(
+                        panel.links().get(index).breakpoint() ? "取消断点" : "断点"));
+            }
         }
     }
 
@@ -319,6 +338,6 @@ public final class OpticalScreen extends AbstractContainerScreen<OpticalMenu> {
         }
         String pageText = (page + 1) + " / " + maxPage();
         text(g, pageText, 124, 212, DIM, 60);
-        text(g, "空手右键打开 · 光路断点器点击出射面 · 扳手快捷调档", 12, 230, BRASS, 336);
+        text(g, "空手右键打开 · 光路页断点按钮 · 元件页调档/转向", 12, 230, BRASS, 336);
     }
 }

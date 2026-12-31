@@ -19,7 +19,8 @@ final class Goggles extends Item implements Equipable {
         IDENTITY("identification_module","基础识别","零件、轴向与规格",0xff93dfff),
         MOTION("kinematics_module","运动学","转速、线速度与旋向",0xff60e4c6),
         DRIVE("dynamics_module","动力学","整链负载、功率与动能",0xffffc373),
-        PATH("structure_module","结构分析","辊缝、出料与故障定位",0xffc7adff);
+        PATH("structure_module","结构分析","辊缝、出料与故障定位",0xffc7adff),
+        OPTICAL("optical_module","光学显示","输入、输出与光学性质",0xff8de6ff);
         final String id, name, description;
         final int color;
         DeferredItem<Item> item;
