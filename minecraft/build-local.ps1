@@ -19,7 +19,9 @@ try {
     $sources = @(Get-ChildItem ../src/main/java,src/main/java -Recurse -Filter *.java -File)
     & "$Jdk/bin/javac" --release 21 -proc:none -encoding UTF-8 -classpath ($cp -join ';') -d $out $sources.FullName
     if ($LASTEXITCODE) { throw 'Mod compilation failed' }
-    $jar = '../build/principia-0.1.0-alpha.5+mc1.21.1.jar'
+    $descriptor = Get-Content -Raw -Encoding UTF8 src/main/resources/META-INF/neoforge.mods.toml
+    if ($descriptor -notmatch '(?m)^version="([0-9A-Za-z.-]+)"') { throw 'Missing mod version' }
+    $jar = "../build/principia-$($Matches[1])+mc1.21.1.jar"
     & "$Jdk/bin/jar" --create --file $jar -C $out . -C src/main/resources .
     if ($LASTEXITCODE) { throw 'Packaging failed' }
     Get-Item $jar

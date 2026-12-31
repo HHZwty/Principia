@@ -263,6 +263,26 @@ public final class Regression {
             check(out.location().equals(ENTRY.next(-1)) && w.speed(ROOT)<0,"reverse transport");
             near(out.piece().length(),2.5); near(out.piece().mass(),STOCK.mass());
         });
+        run("train-observer", () -> {
+            Workshop w=mill(); w.commit();
+            Pos motor=ROOT.offset(X,-3),gear=ROOT.offset(X,-2);
+            check(w.observe(ROOT.offset(X,1).offset(Z,-1)).isEmpty(),"frame is not a rotor");
+            for (int i=0;i<20;i++) w.tickInterlocked();
+            feed(w,ENTRY,1,STOCK);
+            var t=w.observe(gear).orElseThrow();
+            near(t.shaft().requiredTorque(),6e6*.005*(.49-.005/4));
+            near(t.loadWatts(),Math.abs(w.speed(motor))*t.shaft().requiredTorque());
+            near(w.observe(ROOT.offset(Y,1)).orElseThrow().loadWatts(),t.loadWatts());
+            double energy=0,loss=0;
+            for (var e:w.partsView().entrySet()) {
+                double v=w.speed(e.getKey());
+                energy+=.5*e.getValue().inertia()*v*v; loss+=e.getValue().drag()*v*v;
+            }
+            near(t.energyJ(),energy); near(t.lossWatts(),loss);
+            check(w.ticks()==20 && w.read(ENTRY).orElseThrow().progress()==0,"observation mutated mill");
+            w.tickInterlocked(java.util.Set.of(ENTRY),java.util.Set.of());
+            near(w.observe(motor).orElseThrow().loadWatts(),0);
+        });
         run("three-high-return", () -> {
             for (int driveRow : new int[]{0,1,2}) {
                 Workshop w=mill();

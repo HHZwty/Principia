@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -141,6 +142,17 @@ final class DriveNetwork {
         return new Diagnosis.Shaft(p,speed(p),shaft.rotor.locked,
                 r == 0 ? 0 : shaft.rotor.stallTorque/r,
                 r == 0 ? 0 : demand/Math.abs(r));
+    }
+
+    // The reference rotor already includes every member's squared speed ratio.
+    Optional<Diagnosis.Train> observe(Pos p, Map<Pos,Double> loads) {
+        Member m=members.get(p);
+        if (m==null) return Optional.empty();
+        Rotor r=m.rotor;
+        Diagnosis.Shaft shaft=inspect(p,loads);
+        double squared=r.omega*r.omega;
+        return Optional.of(new Diagnosis.Train(shaft,shaft.requiredTorque()*Math.abs(shaft.speed()),
+                r.drag*squared, .5*r.inertia*squared));
     }
 
     double angle(Pos p) {

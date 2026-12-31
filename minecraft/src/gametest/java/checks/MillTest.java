@@ -47,6 +47,59 @@ public final class MillTest {
                 new net.minecraft.world.phys.AABB(center).inflate(3),e -> e.isAlive() && e.getItem().is(item(name)))
                 .stream().mapToInt(e -> e.getItem().getCount()).sum();
     }
+    private static final String[] MODULES={"identification_module","kinematics_module","dynamics_module","structure_module"};
+    private static ItemStack fullGoggles() {
+        var stack=new ItemStack(item("engineer_goggles"));
+        var parts=java.util.Arrays.stream(MODULES).map(id->new ItemStack(item(id))).toList();
+        stack.set(net.minecraft.core.component.DataComponents.CONTAINER,net.minecraft.world.item.component.ItemContainerContents.fromItems(parts));
+        return stack;
+    }
+    private static void equip(GameTestHelper h,net.minecraft.server.level.ServerPlayer p) {
+        var inv=p.getInventory();
+        inv.clearContent();
+        inv.selected=0;
+        var glasses=new ItemStack(item("engineer_goggles"));
+        p.setItemInHand(InteractionHand.MAIN_HAND,glasses);
+        p.setShiftKeyDown(true);
+        glasses.use(p.level(),p,InteractionHand.MAIN_HAND);
+        var menu=p.containerMenu;
+        h.assertTrue(menu!=p.inventoryMenu && menu.stillValid(p) && !menu.clickMenuButton(p,0),"Empty goggles menu");
+        for(int i=0;i<4;i++) {
+            inv.setItem(i+10,new ItemStack(item(MODULES[i])));
+            int cmd=(((1<<i)-1)<<4)|i;
+            h.assertTrue(menu.clickMenuButton(p,cmd) && inv.getItem(i+10).isEmpty() && !menu.clickMenuButton(p,cmd),"Module install / stale command "+i);
+        }
+        for(int i=1;i<inv.items.size();i++) inv.setItem(i,new ItemStack(Blocks.STONE,64));
+        h.assertTrue(!menu.clickMenuButton(p,241) && ItemStack.matches(glasses,fullGoggles()),"Full pack lost a module");
+        inv.setItem(2,ItemStack.EMPTY);
+        h.assertTrue(menu.clickMenuButton(p,241) && inv.getItem(2).is(item(MODULES[1])),"Module removal");
+        h.assertTrue(menu.clickMenuButton(p,209) && ItemStack.matches(glasses,fullGoggles()),"Reinstall damaged another socket");
+        p.setItemInHand(InteractionHand.MAIN_HAND,glasses.copy());
+        h.assertTrue(!menu.stillValid(p) && !menu.clickMenuButton(p,240),"Menu edited another pair");
+        p.setItemInHand(InteractionHand.MAIN_HAND,glasses);
+        p.closeContainer(); p.setShiftKeyDown(false);
+        p.gameMode.useItem(p,p.level(),glasses,InteractionHand.MAIN_HAND);
+        h.assertTrue(p.getMainHandItem().isEmpty() && ItemStack.matches(p.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.HEAD),fullGoggles()),"Creative equip copied or lost goggles");
+    }
+    // The test mod is compiled separately. Exercise the production snapshot and packet codec together.
+    @SuppressWarnings("unchecked")
+    private static String observe(GameTestHelper h,ServerLevel level,BlockPos at,double y,int mask) {
+        var hit=new BlockHitResult(Vec3.atCenterOf(at).add(0,y,.5),Direction.SOUTH,at,false);
+        var buf=new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+        try {
+            var type=Class.forName("principia.Observation");
+            var sample=type.getDeclaredMethod("sample",ServerLevel.class,BlockHitResult.class,int.class);
+            sample.setAccessible(true);
+            var packet=sample.invoke(null,level,hit,mask);
+            if(packet==null) return "";
+            var field=type.getDeclaredField("CODEC"); field.setAccessible(true);
+            var codec=(net.minecraft.network.codec.StreamCodec<net.minecraft.network.FriendlyByteBuf,Object>)field.get(null);
+            codec.encode(buf,packet);
+            h.assertTrue(packet.equals(codec.decode(buf)) && !buf.isReadable(),"Observation codec mismatch");
+            return packet.toString();
+        } catch(ReflectiveOperationException ex) { throw new IllegalStateException(ex); }
+        finally { buf.release(); }
+    }
     @GameTest(template="empty",templateNamespace="principia_test",timeoutTicks=945)
     public static void mill(GameTestHelper h) {
         ServerLevel level = h.getLevel();
@@ -84,12 +137,14 @@ public final class MillTest {
         });
         h.runAtTickTime(87,()->{
             h.assertTrue(drops(level,exit,"steel_plate_10mm")==0 && speed(level,roll)==0,"Expected low torque stall");
+            h.assertTrue(observe(h,level,roll,0,15).contains("堵转"),"No stall diagnosis");
             use(p,motor,"wrench",true);
             level.setBlockAndUpdate(exit,Blocks.STONE.defaultBlockState());
         });
         h.runAtTickTime(144,()->{
             h.assertTrue(drops(level,exit,"steel_plate_10mm")==0,"Ejected into obstacle");
             h.assertTrue(level.getBlockEntity(roll).getUpdateTag(level.registryAccess()).getInt("indicator")==10,"Missing blocked plate");
+            h.assertTrue(observe(h,level,roll,0,8).contains("出口被挡"),"No blocked outlet diagnosis");
             level.removeBlock(exit,false);
         });
         h.runAtTickTime(150,()->{
@@ -99,6 +154,7 @@ public final class MillTest {
         });
         h.runAtTickTime(152,()->{
             h.assertTrue(speed(level,roll)==0 && speed(level,roll.above())==0,"Broken support did not brake");
+            h.assertTrue(observe(h,level,roll,0,8).contains("查轴承与机架"),"Missing support not located");
             level.setBlockAndUpdate(support,frame);
         });
         h.runAtTickTime(161,()->{
@@ -196,12 +252,14 @@ public final class MillTest {
                     level.setBlockAndUpdate(store,Blocks.CHEST.defaultBlockState());
                     var box=(net.minecraft.world.level.block.entity.ChestBlockEntity)level.getBlockEntity(store);
                     box.setItem(0,stack.copy());
+                    box.setItem(1,fullGoggles());
                     box.setChanged();
                     System.out.println("PRINCIPIA RESTART: stored 16.5 mm plate at "+store);
                 } else if (pass.equals("read")) {
                     h.assertTrue(level.getBlockEntity(store) instanceof net.minecraft.world.level.block.entity.ChestBlockEntity,"Missing chest on restart at "+store);
                     var box=(net.minecraft.world.level.block.entity.ChestBlockEntity)level.getBlockEntity(store);
                     h.assertTrue(ItemStack.matches(stack,box.getItem(0)),"Plate parameters changed after restart");
+                    h.assertTrue(ItemStack.matches(fullGoggles(),box.removeItemNoUpdate(1)),"Changed goggles after restart");
                     e.setItem(box.removeItemNoUpdate(0));
                     level.removeBlock(store,false);
                     System.out.println("PRINCIPIA RESTART: reloaded plate for reverse pass");
@@ -415,6 +473,14 @@ public final class MillTest {
             level.getBlockState(middle).useWithoutItem(level,p,high);
             h.assertTrue(p.getInventory().countItem(item("hot_billet"))==beforeReturn+1,"Middle upper half refund");
             p.setShiftKeyDown(false);
+            String up=observe(h,level,middle,.3,15), down=observe(h,level,middle,-.3,8);
+            h.assertTrue(up.contains("上道") && up.contains("入口 +Z") && up.contains("出口 -Z") && up.contains("整链折算"),"Upper path "+up);
+            h.assertTrue(down.contains("下道") && down.contains("入口 -Z") && down.contains("出口 +Z") && !down.contains("RPM"),"Lower path "+down);
+            String only=observe(h,level,roll,0,2);
+            h.assertTrue(only.contains("RPM") && !only.contains("出口") && !only.contains("辊隙") && !only.contains("整链") && !only.contains("光面"),"Module isolation");
+            h.assertTrue(observe(h,level,roll,0,0).isEmpty(),"Unfitted goggles emitted data");
+            equip(h,p);
+            System.out.println("PRINCIPIA GOGGLES: module exchange, creative equip, diagnostics and packet round trips passed");
             h.succeed();
         });
     }

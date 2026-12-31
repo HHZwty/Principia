@@ -1,6 +1,34 @@
-# 工业原理 · 轧机试玩 0.1.0-alpha.5
+# 工业原理 · 工程观测与轧机试玩 0.1.0-alpha.7
 
-Minecraft Java 版 1.21.1 / NeoForge 21.1.228 / Java 21。先退出游戏并备份测试存档。移走 `mods` 里的旧版工业原理，只放入 `principia-0.1.0-alpha.5+mc1.21.1.jar`。推荐用超平坦创造世界。
+Minecraft Java 版 1.21.1 / NeoForge 21.1.228 / Java 21。先退出游戏并备份测试存档。移走 `mods` 里的旧版工业原理，只放入 `principia-0.1.0-alpha.7+mc1.21.1.jar`。多人联机请双端换成同一版。推荐用超平坦创造世界。
+
+## 先用护目镜看一眼现有轧机
+
+本版以 alpha.5 为基础，现有双辊、三辊不必重搭。没有发布 alpha.6；四面自由走料与机械超速损坏还没做。没有机器的话，先按下节用搭建图造一台。
+
+1. 在创造栏“工业原理 · 机械试验”拿一副**工程师护目镜**，再各拿一枚基础识别、运动学、动力学、结构分析模块，放进快捷栏或主背包。搭建图不会发护目镜。
+2. 手持护目镜，**潜行右键空气**，点对应模块的“安装”。只想看出料，单装结构分析即可。拆下会返还模块，背包放不下就保留在镜内。模块跟着这副镜子保存。
+3. 关掉装配界面，松开潜行，头盔栏留空，**右键空气佩戴**。切到第一人称，关掉其他界面，准星对准交互距离内的零件，等约 0.2 秒。空镜、隐藏 GUI（F1）、第三人称或准星移开时不显示。换模块要先把护目镜从头盔栏拿回手里。
+4. 看三辊的中辊：把准星从下半部移到上半部，观察右上角的道次、辊隙和出入口是否一起切换。读数每 4 游戏刻刷新一次。**蓝框是入口，紫框是出口**，紫箭头表示这道的送料方向，并不代表机器正在转；青色弧箭头才是当前旋向。红框配合文字定位出口障碍或首处缺支撑的轴承位。标线会被实体遮挡，可以换角度看。
+
+| 模块 | 读数怎么用 |
+| --- | --- |
+| 基础识别 | 看轴向、齿数、辊径、飞轮惯量或动力源的启动档位。 |
+| 运动学 | 正负转速按轴的世界正方向和右手定则标记。看 RPM、rad/s 与轧辊表面线速（m/s）。 |
+| 动力学 | 把同一刚性链的当前加工负载和启动能力折算到所看轴，显示绝对值（kN·m）。另列加工需求功率估算、阻尼损耗和总动能。不是局部传递扭矩，也不是电机输入功率。同链读数不能重复相加。 |
+| 结构分析 | 看当前道次、辊隙、进度、手动或自动送料、出入口世界坐标和故障。断动力时，在机或待领的工件仍指向原出口；空机且无法判断方向时不画出入口。 |
+
+**试一次故障**：在搭建图的双辊上设为 20 mm，扳手潜行右键动力源切到 10,000 N·m，送入一块 25 mm 钢坯。看辊时应显示堵转，负载约 14.66 kN·m，启动能力只有 10 kN·m；即使扭矩需求非零，停转时加工功率仍为零。再切到 60,000 N·m，观察原工件继续轧制。空机时护目镜看的是当前负载，控制台可预估下一件负载，两处数值不必相同。
+
+如启用了命令，也可以逐行领取：
+
+```mcfunction
+/give @s principia:engineer_goggles
+/give @s principia:identification_module
+/give @s principia:kinematics_module
+/give @s principia:dynamics_module
+/give @s principia:structure_module
+```
 
 ## 第一次开机
 
@@ -77,6 +105,6 @@ Minecraft Java 版 1.21.1 / NeoForge 21.1.228 / Java 21。先退出游戏并备�
 
 ## 开发与复查
 
-在仓库根目录执行 `./build.ps1 test` 测试独立内核；`./minecraft/build-local.ps1` 使用已安装的 21.1.228 客户端、服务端库和 JDK 21 构建模组，路径可用 `-ClientLibraries`、`-ServerLibraries`、`-Jdk` 指定。`minecraft/build.gradle` 是单独的开发项目，本次交付走离线构建，未验证 Gradle 路径。`minecraft/src/gametest` 是独立测试模组的源码和结构，不进试玩包，内核测试不会自动执行它。隔离 GameTest 世界可依次以 `-Dprincipia.test.restart=write` 和 `-Dprincipia.test.restart=read` 启动两次，验证非标板装箱、关服重开和反向再轧。
+在仓库根目录执行 `./build.ps1 test` 测试独立内核；`./minecraft/build-local.ps1` 使用已安装的 21.1.228 客户端、服务端库和 JDK 21 构建模组，路径可用 `-ClientLibraries`、`-ServerLibraries`、`-Jdk` 指定。`minecraft/build.gradle` 是单独的开发项目，本次交付走离线构建，未验证 Gradle 路径。`minecraft/src/gametest` 是独立测试模组的源码和结构，不进试玩包，内核测试不会自动执行它。隔离 GameTest 世界可依次以 `-Dprincipia.test.restart=write` 和 `-Dprincipia.test.restart=read` 启动两次，验证非标板装箱、关服重开、反向再轧和护目镜四个模块的保存。
 
-资源由 `python minecraft/tools/assets.py` 生成，需 Pillow。改生成器，不直接改 PNG。可选复查：`python -B minecraft/tools/check_assets.py "D:\建模工作流"`，使用外部工作流检查 JSON 和贴图；工作流目录可以替换，不是玩家依赖。方块物品只覆盖 GUI 角度，其他视角由父模型提供；原版父模型不在模组内，工具会提示未验证。静态检查不能替代进游戏查看运动和光照。
+资源由 `python minecraft/tools/assets.py` 生成，需 Pillow。改生成器，不直接改 PNG。可选复查：`python -B minecraft/tools/check_assets.py "D:\建模工作流"`，使用外部工作流检查 JSON 和贴图；工作流目录可以替换，不是玩家依赖。方块物品只覆盖 GUI 角度，护目镜单独指定头部位置，其他视角由父模型提供；原版父模型不在模组内，工具会提示未验证。静态检查不能替代进游戏查看运动和光照。

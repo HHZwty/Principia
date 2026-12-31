@@ -340,6 +340,13 @@ public final class Workshop {
         return Optional.ofNullable(stations.get(lane)).map(Station::read);
     }
 
+    /** Observe a committed rigid train without advancing time or changing any station. */
+    public Optional<Diagnosis.Train> observe(Pos p) {
+        Map<Pos,Double> loads = new LinkedHashMap<>();
+        for (Station station : stations.values()) station.describeLoad(loads);
+        return drive.observe(p,loads);
+    }
+
     /** 按需采集排障读数，不触发结构编译、推进或工件交接。 */
     public Optional<Diagnosis> diagnose(Lane lane) {
         Station station = stations.get(lane);

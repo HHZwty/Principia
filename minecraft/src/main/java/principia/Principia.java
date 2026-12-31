@@ -25,6 +25,9 @@ public final class Principia {
         new net.minecraft.world.inventory.MenuType<>(MillMenu::new, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS));
     static final Supplier<net.minecraft.world.inventory.MenuType<ShearMenu>> SHEAR_MENU = MENUS.register("shear", () ->
         new net.minecraft.world.inventory.MenuType<>(ShearMenu::new, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS));
+    static final Supplier<net.minecraft.world.inventory.MenuType<GoggleMenu>> GOGGLE_MENU = MENUS.register("goggles", () ->
+        new net.minecraft.world.inventory.MenuType<>(GoggleMenu::new, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS));
+    static final DeferredItem<Goggles> GOGGLES = ITEMS.register("engineer_goggles", () -> new Goggles());
     static final List<DeferredBlock<MachineBlock>> PARTS = new ArrayList<>();
     static final DeferredItem<MillTool> PLAN = tool("mill_plan", MillTool.Mode.BUILD);
     static final DeferredItem<MillTool> WRENCH = tool("wrench", MillTool.Mode.INSPECT);
@@ -50,6 +53,7 @@ public final class Principia {
             PARTS.add(type.block);
             ITEMS.registerSimpleBlockItem(type.block);
         }
+        for (Goggles.Module m : Goggles.MODULES) m.item=ITEMS.registerSimpleItem(m.id);
         TABS.register("workshop", () -> CreativeModeTab.builder()
             .title(Component.translatable("tab.principia.workshop"))
             .icon(() -> WRENCH.get().getDefaultInstance())
@@ -60,6 +64,8 @@ public final class Principia {
         TABS.register(bus);
         MENUS.register(bus);
         bus.addListener(MillIntake::register);
+        bus.addListener(Observation::register);
+        NeoForge.EVENT_BUS.addListener(Observation::tick);
         NeoForge.EVENT_BUS.addListener(FactoryData::tick);
     }
 }

@@ -22,6 +22,7 @@ public final class MillScreen extends AbstractContainerScreen<MillMenu> {
     private EditBox field;
     private int lastGap;
     @SubscribeEvent public static void register(RegisterMenuScreensEvent event) {
+        event.register(Principia.GOGGLE_MENU.get(),GoggleScreen::new);
         event.register(Principia.MILL_MENU.get(),MillScreen::new);
         event.register(Principia.SHEAR_MENU.get(),ShearScreen::new);
     }

@@ -31,6 +31,8 @@ final class FactoryData extends SavedData {
     }
     static Pos pos(BlockPos p) { return new Pos(p.getX(),p.getY(),p.getZ()); }
     static BlockPos block(Pos p) { return new BlockPos(p.x(),p.y(),p.z()); }
+    Workshop lookup(BlockPos p) { return cells.get(ChunkPos.asLong(p)); }
+    MillControl lookup(Nip nip) { return controls.get(Lane.of(nip)); }
     Workshop at(BlockPos p) { return cells.computeIfAbsent(ChunkPos.asLong(p), key -> new Workshop()); }
     void place(BlockPos p, Part part) { at(p).place(pos(p),part); setDirty(); }
     void remove(BlockPos p) {

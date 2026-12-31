@@ -74,6 +74,24 @@ final class MillMenu extends AbstractContainerMenu {
         return w.speed(original.a().start())==0 && w.speed(original.b().start())==0;
     }
     private static int torque(double n) { return (int)Math.min(32767,Math.round(Math.abs(n)/100)); }
+    static Status status(Workshop w,Nip nip,MillControl c,Workshop.Reading reading,boolean pending,java.util.List<industry.core.Pos> missing) {
+        Status status;
+        if (c.mode==MillControl.Mode.EMERGENCY) status=Status.EMERGENCY;
+        else if (pending || reading.state()==Workshop.State.OUTPUT_BLOCKED) status=Status.BLOCKED;
+        else if (!missing.isEmpty()) status=Status.BROKEN;
+        else if (!w.powered(nip.a().start()) || !w.powered(nip.b().start())) status=Status.DRIVE;
+        else if (c.mode==MillControl.Mode.STOP) status=Status.STOPPED;
+        else if (c.sign(w,nip)==0) status=Status.WRONG;
+        else if (c.mode==MillControl.Mode.FINISH && reading.state()==Workshop.State.EMPTY) status=Status.FINISH;
+        else status=switch (reading.state()) {
+            case EMPTY -> Status.IDLE;
+            case WAITING, MOVING -> c.mode==MillControl.Mode.FINISH ? Status.FINISH : Status.RUNNING;
+            case STALLED -> Status.STALLED;
+            case NO_GRIP, CLOSED_GAP -> Status.NO_GRIP;
+            default -> Status.WRONG;
+        };
+        return status;
+    }
     private void update(Workshop w) {
         Lane lane=Lane.of(original);
         var c=of(server).control(original);
@@ -87,21 +105,7 @@ final class MillMenu extends AbstractContainerMenu {
         Steel shown=out!=null ? Steel.from(out.piece()) : busy ? Steel.from(reading.piece().orElseThrow()) : selection;
         var shaft=diagnosis.shafts().getFirst();
         if (!busy) shaft=w.forecast(lane,selection.piece()).orElse(shaft);
-        Status status;
-        if (c.mode==MillControl.Mode.EMERGENCY) status=Status.EMERGENCY;
-        else if (out!=null || reading.state()==Workshop.State.OUTPUT_BLOCKED) status=Status.BLOCKED;
-        else if (!diagnosis.missingSupports().isEmpty()) status=Status.BROKEN;
-        else if (!w.powered(original.a().start()) || !w.powered(original.b().start())) status=Status.DRIVE;
-        else if (c.mode==MillControl.Mode.STOP) status=Status.STOPPED;
-        else if (c.sign(w,original)==0) status=Status.WRONG;
-        else if (c.mode==MillControl.Mode.FINISH && reading.state()==Workshop.State.EMPTY) status=Status.FINISH;
-        else status=switch (reading.state()) {
-            case EMPTY -> Status.IDLE;
-            case WAITING, MOVING -> c.mode==MillControl.Mode.FINISH ? Status.FINISH : Status.RUNNING;
-            case STALLED -> Status.STALLED;
-            case NO_GRIP, CLOSED_GAP -> Status.NO_GRIP;
-            default -> Status.WRONG;
-        };
+        Status status=status(w,original,c,reading,out!=null,diagnosis.missingSupports());
         data.set(GAP,gap); data.set(GAUGE,shown==null ? 0 : shown.gauge());
         data.set(UNITS_LO,shown==null ? 0 : shown.units()&32767);
         data.set(UNITS_HI,shown==null ? 0 : shown.units()>>>15);

@@ -1,6 +1,11 @@
 {
   "item.principia.mill_plan": "Rolling Mill Plan",
   "item.principia.wrench": "Inspection Wrench",
+  "item.principia.engineer_goggles": "Engineer's Goggles",
+  "item.principia.identification_module": "Identification Module",
+  "item.principia.kinematics_module": "Kinematics Module",
+  "item.principia.dynamics_module": "Dynamics Module",
+  "item.principia.structure_module": "Structure Analysis Module",
   "item.principia.rolled_steel": "Legacy Rolled Steel",
   "item.principia.hand_shear": "Hand Plate Shear",
   "item.principia.cut_steel_plate_10mm": "Standard Steel Plate · 10 mm",

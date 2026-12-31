@@ -100,6 +100,11 @@ for i, lamp in enumerate(('signal','dim','boost')):
     cylinder(5,.15,15.85,'stripe'); box([5,0,5],[11,16,11],'iron'); finish(['motor','motor_low','motor_boost'][i])
 
 names={'mill_plan':('试验轧机搭建图','Rolling Mill Plan'),'wrench':('观察扳手','Inspection Wrench'),
+ 'engineer_goggles':('工程师护目镜',"Engineer's Goggles"),
+ 'identification_module':('基础识别模块','Identification Module'),
+ 'kinematics_module':('运动学模块','Kinematics Module'),
+ 'dynamics_module':('动力学模块','Dynamics Module'),
+ 'structure_module':('结构分析模块','Structure Analysis Module'),
  'rolled_steel':('旧版非标钢板','Legacy Rolled Steel'),
  'hand_shear':('手动剪板器','Hand Plate Shear'),
  'cut_steel_plate_10mm':('标准钢板 · 10 mm','Standard Steel Plate · 10 mm'),
@@ -120,7 +125,10 @@ for name in names:
         save('blockstates/'+name+'.json',{'variants':variants})
         save('models/item/'+name+'.json',{'parent':'principia:block/'+name,'display':{'gui':{'rotation':[40,35,0],'translation':[0,0,0],'scale':[.56]*3 if name=='gear_60' else [.66]*3}}})
     else:
-        save('models/item/'+name+'.json',{'parent':'minecraft:item/'+('handheld' if name=='wrench' else 'generated'),'textures':{'layer0':'principia:item/'+name}})
+        model={'parent':'minecraft:item/'+('handheld' if name=='wrench' else 'generated'),'textures':{'layer0':'principia:item/'+name}}
+        if name=='engineer_goggles':
+            model['display']={'head':{'translation':[0,-.75,-7.6],'scale':[.93,.8,1]}}
+        save('models/item/'+name+'.json',model)
 for i,lang in enumerate(('zh_cn','en_us')):
     labels={('block' if key in models else 'item')+'.principia.'+key:pair[i] for key,pair in names.items()}
     labels['tab.principia.workshop']=('工业原理 · 机械试验','PRINCIPIA · Workshop')[i]
@@ -157,3 +165,26 @@ d.rectangle((9,8,14,13),'#f9c274',ink); d.line((11,10,13,10),ink); d.point((11,1
 im,d=icon(); d.rectangle((1,11,14,14),'#476977',ink);d.line((2,12,13,12),'#bde1e1')
 d.polygon([(1,8),(10,4),(12,6),(4,11),(1,11)],'#c3d8db',ink); d.line((5,9,10,6),'#7395a4')
 d.line((8,6,14,1),ink,4); d.line((8,6,14,1),'#e9a74d',2);d.ellipse((0,7,5,12),'#237d77',ink);d.rectangle((2,9,3,10),'#f6d083');png('item/hand_shear',im)
+
+# Brass rims, split bridge and two blue-green lenses. Same drawing on the helmet and in inventory.
+im,d=icon(); d.rectangle((0,5,15,9),'#834b36',ink); d.rectangle((6,6,9,8),'#ffd381',ink)
+for x in (1,9):
+    d.rounded_rectangle((x,4,x+5,11),radius=2,fill='#aa6439',outline=ink)
+    d.rectangle((x+1,5,x+4,9),'#28748a'); d.line((x+1,5,x+4,5),'#ffe3a2')
+    d.line((x+1,6,x+1,8),'#63ece3'); d.line((x+2,6,x+3,6),'#d8ffff')
+    d.point((x+3,8),'#59bbb8'); d.line((x+2,10,x+3,10),'#ffb765')
+png('item/engineer_goggles',im)
+for name,color in [('identification','#93dfff'),('kinematics','#60e4c6'),('dynamics','#ffc373'),('structure','#c7adff')]:
+    im,d=icon()
+    for x in range(3,14,3): d.rectangle((x,1,x+1,14),'#e4ad66')
+    d.rounded_rectangle((1,2,14,13),radius=2,fill='#466274',outline=ink)
+    d.rectangle((3,3,12,12),'#182e3a',color); d.point((2,4),'#d4f6fe')
+    if name=='identification':
+        d.ellipse((5,5,9,9),outline=color); d.line((9,9,11,11),color,2)
+    elif name=='kinematics':
+        d.arc((5,5,10,10),5,290,color); d.polygon([(8,7),(10,4),(10,7)],color)
+    elif name=='dynamics':
+        d.polygon([(8,4),(5,8),(8,8),(6,11),(11,7),(8,7),(10,4)],color)
+    else:
+        d.line((5,10,5,6,10,6,10,10),color); d.line((5,10,10,6),color); d.line((4,10,11,10),color)
+    png('item/'+name+'_module',im)
