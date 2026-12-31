@@ -1,6 +1,6 @@
 plugins {
     id 'java'
-    id 'net.neoforged.moddev' version '2.0.152'
+    id 'net.neoforged.moddev' version '2.0.147'
 }
 group = 'principia'
 def descriptor = file('src/main/resources/META-INF/neoforge.mods.toml').getText('UTF-8')
@@ -11,7 +11,7 @@ java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 sourceSets.main.java.srcDir '../src/main/java'
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 neoForge {
-    version = '21.1.228'
+    version = '21.1.252'
     runs {
         client { client() }
         server { server(); programArgument '--nogui' }

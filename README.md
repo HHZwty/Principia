@@ -28,6 +28,16 @@
 
 场景搭建见 [Scenes.java](src/test/java/industry/core/Scenes.java)，仿真入口见 [Workshop.java](src/main/java/industry/core/Workshop.java)。place/remove 只登记编辑，读取新结构前显式调用 commit() 或 tick()。只在 feedOne 返回 true 时扣料。用 pendingOutputs 查看出料，preview 预览，预留空间后 confirm 确认，或 reclaim 取回工件。旧回放的 drainOutputs 已限制为包内使用。
 
+## 不同开发环境的注意事项
+
+原交付按 Windows PowerShell 与离线库目录（`D:\mc\libraries`、`D:\1.21.1\libraries`）描述；在 Linux 等环境复用已有缓存时，注意以下差异。完整记录与验证结果见 [DEV-ENV.md](DEV-ENV.md)。
+
+- **JDK**：内核以 `--release 17` 编译并保持 Java 17 兼容，JDK 17 及以上均可；模组侧需要 JDK 21。脚本未设置 `JAVA_HOME` 时只查找工作区相邻的 `tools/jdk`，若 JDK 放在别处（如工作区的 `java21/current`）需先自行导出 `JAVA_HOME`。
+- **内核构建**：`./build.ps1` 在无 PowerShell 的环境不可用，改用新增的 `./build.sh`，参数与行为相同（`build|test|replay|bench|all`）。
+- **模组构建**：`minecraft/build-local.ps1` 依赖本机已安装的客户端/服务端库和 Windows 路径，Linux 上通常没有这些目录；改用 `minecraft/gradlew --offline build`（Gradle 9.2.1 + ModDevGradle），产物在 `minecraft/build/libs/principia-<版本>+mc1.21.1.jar`。Gradle 需要写 `~/.gradle` 缓存，在受限沙箱中要放宽写权限。
+- **NeoForge 版本**：项目声明 NeoForge 21.1.228、ModDevGradle 2.0.152。若 `maven.neoforged.net` 不可达而本地缓存只有 21.1.252 / 2.0.147，`minecraft/build.gradle` 需临时切到缓存版本；`neoforge.mods.toml` 的依赖范围 `[21.1.228,21.2)` 兼容 21.1.252。网络恢复后改回声明版本。
+- **资源脚本**：仍由 `python3 minecraft/tools/assets.py` 生成（依赖 Pillow）；科学检查环境见工作区的 `.venv`，与 Windows 路径无关。
+
 ## 版本管理
 
 main 保存已验收里程碑。每阶段从 main 切分支，按功能提交，通过验收后合并并打注释标签。prototype-pre-m0 对应原始代码，v0.0.1-m0 对应第一份可复现实验基线。对照旧版时可用 git worktree add --detach ../principia-reference v0.0.1-m0，避免覆盖当前工作。build 目录只放本地结果，里程碑数据保存到 docs 下的独立目录。

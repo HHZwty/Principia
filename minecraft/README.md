@@ -147,4 +147,4 @@ Minecraft Java 版 1.21.1 / NeoForge 21.1.228 / Java 21。先退出游戏并备�
 
 在仓库根目录执行 `./build.ps1 test` 测试独立内核；`./minecraft/build-local.ps1` 使用已安装的 21.1.228 客户端、服务端库和 JDK 21 构建模组，路径可用 `-ClientLibraries`、`-ServerLibraries`、`-Jdk` 指定。`minecraft/build.gradle` 是单独的开发项目，本次交付走离线构建，未验证 Gradle 路径。`minecraft/src/gametest` 是独立测试模组的源码和结构，不进试玩包，内核测试不会自动执行它。隔离 GameTest 世界可依次以 `-Dprincipia.test.restart=write` 和 `-Dprincipia.test.restart=read` 启动两次，验证非标板装箱、关服重开、反向再轧、护目镜四个模块和断电带上非标板的保存。普通流程另测三辊回程、五辊十字四角阻塞与取回、整条送料线和拆带退款。
 
-资源由 `python minecraft/tools/assets.py` 生成，需 Pillow。改生成器，不直接改 PNG。可选复查：`python -B minecraft/tools/check_assets.py "D:\建模工作流"`，使用外部工作流检查 JSON 和贴图；工作流目录可以替换，不是玩家依赖。方块物品只覆盖 GUI 角度，护目镜单独指定头部位置，其他视角由父模型提供；原版父模型不在模组内，工具会提示未验证。静态检查不能替代进游戏查看运动和光照。
+Linux 等没有 PowerShell 或离线客户端库的环境：内核改用根目录 `./build.sh`，模组改用 `minecraft/gradlew --offline build`；JDK、缓存版本与目录差异详见 [DEV-ENV.md](../DEV-ENV.md)。资源由 `python minecraft/tools/assets.py` 生成，需 Pillow。改生成器，不直接改 PNG。可选复查：`python -B minecraft/tools/check_assets.py "D:\建模工作流"`，使用外部工作流检查 JSON 和贴图；工作流目录可以替换，不是玩家依赖。方块物品只覆盖 GUI 角度，护目镜单独指定头部位置，其他视角由父模型提供；原版父模型不在模组内，工具会提示未验证。静态检查不能替代进游戏查看运动和光照。
