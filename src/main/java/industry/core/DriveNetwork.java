@@ -7,24 +7,56 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.SortedMap;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.LinkedHashSet;
 
 /** 每个刚性连通分量只有一个转动自由度。所有轴的正方向均取对应坐标轴的正向。 */
 final class DriveNetwork {
-    private record Member(Rotor rotor, double ratio) {}
+    private record Member(Rotor rotor, double ratio, double offset) {}
+    private record Motion(double speed, double angle) {}
 
     private final Map<Pos, Member> members = new HashMap<>();
-    private final List<Rotor> rotors = new ArrayList<>();
+    private final Set<Rotor> rotors = new LinkedHashSet<>();
 
-    DriveNetwork(SortedMap<Pos, Part> parts, Map<Pos, Double> previousSpeeds) {
-        // Workshop 已按坐标排序。直接使用现有顺序，避免每次重建再复制全部格点。
-        for (Pos seed : parts.keySet()) {
-            if (parts.get(seed).kind() == Kind.FRAME || members.containsKey(seed)) continue;
-            build(seed, parts, previousSpeeds);
+    /** 断开旧分量，沿新边吸收相邻分量，再从受影响的全部坐标重建，包含断轴两侧。 */
+    int update(Map<Pos,Part> parts, Set<Pos> edited, Set<Pos> replaced) {
+        Set<Pos> seeds = new TreeSet<>(edited);
+        Map<Pos,Motion> previous = new HashMap<>();
+        for (Pos p : edited) {
+            unlink(p, seeds, previous, replaced);
+            Part part = parts.get(p);
+            if (part == null || part.kind() == Kind.FRAME) continue;
+            for (Axis axis : Axis.values()) {
+                for (int sign = -1; sign <= 1; sign += 2) {
+                    Pos q = p.offset(axis,sign);
+                    if (!members.containsKey(q)) continue;
+                    Part other = parts.get(q);
+                    if (other != null && Connection.between(p,part,q,other,Port.Domain.ROTATION).isPresent())
+                        unlink(q, seeds, previous, replaced);
+                }
+            }
+        }
+        for (Pos seed : seeds) {
+            Part part = parts.get(seed);
+            if (part == null || part.kind()==Kind.FRAME || members.containsKey(seed)) continue;
+            build(seed, parts, previous);
+        }
+        return seeds.size();
+    }
+
+    private void unlink(Pos p, Set<Pos> seeds, Map<Pos,Motion> previous, Set<Pos> replaced) {
+        Member old = members.get(p);
+        if (old == null) return;
+        rotors.remove(old.rotor);
+        for (Pos q : old.rotor.positions) {
+            seeds.add(q);
+            if (!replaced.contains(q)) previous.put(q, new Motion(speed(q),angle(q)));
+            members.remove(q);
         }
     }
 
-    private void build(Pos seed, Map<Pos, Part> parts, Map<Pos, Double> previousSpeeds) {
+    private void build(Pos seed, Map<Pos, Part> parts, Map<Pos, Motion> previous) {
         Rotor rotor = new Rotor();
         Map<Pos, Double> ratios = new LinkedHashMap<>();
         ArrayDeque<Pos> queue = new ArrayDeque<>();
@@ -65,10 +97,11 @@ final class DriveNetwork {
             Part part = parts.get(p);
             double r = entry.getValue() / scale;
             if (r == 0) rotor.locked = true;
-            members.put(p, new Member(rotor, r));
+            Motion old = previous.get(p);
+            members.put(p, new Member(rotor, r, old == null ? 0 : old.angle));
             rotor.inertia += part.inertia() * r * r;
             rotor.drag += part.drag() * r * r;
-            momentum += part.inertia() * r * previousSpeeds.getOrDefault(p, 0.0);
+            if (old != null) momentum += part.inertia() * r * old.speed;
             if (part.kind() == Kind.MOTOR) rotor.addMotor(part, r);
         }
         if (!(rotor.inertia > 0) || !Double.isFinite(rotor.inertia)
@@ -77,6 +110,7 @@ final class DriveNetwork {
         rotor.omega = rotor.locked ? 0 : momentum / rotor.inertia;
         rotor.forward.prepare();
         rotor.reverse.prepare();
+        rotor.positions = ratios.keySet().toArray(Pos[]::new);
         rotors.add(rotor);
     }
 
@@ -90,10 +124,9 @@ final class DriveNetwork {
         return m != null && m.rotor.locked;
     }
 
-    Map<Pos, Double> speeds() {
-        Map<Pos, Double> copy = new HashMap<>();
-        members.forEach((p, m) -> copy.put(p, m.ratio * m.rotor.omega));
-        return copy;
+    double angle(Pos p) {
+        Member m = members.get(p);
+        return m == null ? 0 : m.offset + m.ratio * m.rotor.angle;
     }
 
     void step(double seconds, Map<Pos, Double> resistingTorques) {
@@ -105,13 +138,17 @@ final class DriveNetwork {
             Member m = members.get(entry.getKey());
             if (m != null) m.rotor.resistance += Math.abs(m.ratio) * torque;
         }
-        for (Rotor rotor : rotors) if (!rotor.locked) rotor.integrate(seconds);
+        for (Rotor rotor : rotors) if (!rotor.locked) {
+            rotor.integrate(seconds);
+            rotor.angle += rotor.omega * seconds;
+        }
     }
 
     private static final class Rotor {
         final MotorCurve forward = new MotorCurve();
         final MotorCurve reverse = new MotorCurve();
-        double omega, inertia, drag, stallTorque, resistance;
+        Pos[] positions;
+        double omega, angle, inertia, drag, stallTorque, resistance;
         boolean locked;
 
         void addMotor(Part motor, double r) {

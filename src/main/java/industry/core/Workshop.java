@@ -13,7 +13,7 @@ import java.util.TreeMap;
 
 /**
  * 单线程服务端入口。每个仿真区域持有一个实例，批量提交方块变化，再调用 tick()。
- * 读取拓扑或送料也会应用尚未提交的方块变化。
+ * 读取只看上次已提交状态。commit、tick 和送料等写操作先应用方块编辑。
  *
  * <pre>
  * // 沿 X 的双辊，向 +Z 送料。上、下轴各有两个固定轴承，齿轮等速反转。
@@ -27,6 +27,7 @@ import java.util.TreeMap;
  *     w.place(new Pos(-2, y, 0), Part.gear(Axis.X, 40));
  * }
  * w.place(new Pos(-3, 0, 0), Part.motor(Axis.X, 3, 40000));
+ * w.commit();
  * Lane entry = Lane.of(w.nips().get(0));
  * boolean accepted = w.feed(entry, 1, Workpiece.steel(0.1, 0.025, 1, 1050));
  * // 游戏每刻调用一次 w.tick()，通过 pendingOutputs() 查看、collect() 领取。
@@ -70,14 +71,16 @@ public final class Workshop {
     private final Set<Pos> replaced = new HashSet<>();
     private Map<Lane, Station> stations = new LinkedHashMap<>();
     private List<Nip> nips = List.of();
-    private DriveNetwork drive = new DriveNetwork(parts, Map.of());
-    private boolean dirty;
+    private final DriveNetwork drive = new DriveNetwork();
+    private final Map<Pos, Part> edits = new LinkedHashMap<>();
+    private int lastTouched;
     private long ticks;
     private final List<Tachometer> instruments = new ArrayList<>();
 
     /** 逻辑探头可与实体部件共用坐标，测量不改变惯量、扭矩和物料路径。 */
     public Tachometer watchSpeed(Pos source, Pos receiver, int periodTicks) {
         Tachometer probe = new Tachometer(source, receiver, periodTicks);
+        commit();
         instruments.add(probe);
         probe.bind(parts.get(source), false);
         return probe;
@@ -97,7 +100,7 @@ public final class Workshop {
 
     // 现有机架只参与相邻轴承支撑及通道阻挡。保守排除邻接任何活动部件的情形。
     private boolean isolatedFrame(Pos p, Part part) {
-        if (dirty || part.kind() != Kind.FRAME) return false;
+        if (part.kind() != Kind.FRAME) return false;
         for (Axis axis : Axis.values()) {
             for (int side = -1; side <= 1; side += 2) {
                 Part next = parts.get(p.offset(axis, side));
@@ -109,30 +112,57 @@ public final class Workshop {
 
     public void place(Pos pos, Part part) {
         Objects.requireNonNull(part);
-        Part old = parts.put(pos, part);
-        if (part.equals(old)) return;
-        if (old == null && isolatedFrame(pos, part)) return;
-        // 调节电机设定值沿用原转速。新部件从静止接入。
-        if (old != null && !(old.kind() == Kind.MOTOR && part.kind() == Kind.MOTOR
-                && old.axis() == part.axis() && old.inertia() == part.inertia())) {
-            replaced.add(pos);
-        }
-        dirty = true;
+        edits.put(Objects.requireNonNull(pos), part);
     }
 
     public void remove(Pos pos) {
-        Part old = parts.remove(pos);
-        if (old != null && !isolatedFrame(pos, old)) {
-            replaced.add(pos);
-            dirty = true;
-        }
+        edits.put(Objects.requireNonNull(pos), null);
     }
 
-    private void rebuild() {
-        if (!dirty) return;
-        Map<Pos, Double> previous = drive.speeds();
-        replaced.forEach(previous::remove);
-        drive = new DriveNetwork(parts, previous);
+    private static boolean affectsGeometry(Part part) {
+        return part != null && (part.isRoll() || part.kind() == Kind.FRAME
+                || part.kind() == Kind.BEARING || part.kind() == Kind.BELT);
+    }
+
+    public long ticks() { return ticks; }
+    public double angle(Pos pos) { return drive.angle(pos); }
+    public int lastTouchedPositions() { return lastTouched; }
+
+    /** 同一批内同坐标最后一次写入生效。已提交的结构在下一次提交前保持可读。 */
+    public void commit() {
+        if (edits.isEmpty()) return;
+        Set<Pos> changed = new HashSet<>();
+        boolean geometry = false;
+        for (var entry : edits.entrySet()) {
+            Pos pos = entry.getKey();
+            Part part = entry.getValue();
+            Part old = part == null ? parts.remove(pos) : parts.put(pos,part);
+            if (Objects.equals(old,part)) continue;
+            if ((old == null && isolatedFrame(pos,part)) || (part == null && isolatedFrame(pos,old))) continue;
+            if (old != null && !(part != null && old.kind()==Kind.MOTOR && part.kind()==Kind.MOTOR
+                    && old.axis()==part.axis() && old.inertia()==part.inertia())) replaced.add(pos);
+            changed.add(pos);
+            geometry |= affectsGeometry(old) || affectsGeometry(part);
+        }
+        edits.clear();
+        lastTouched = changed.isEmpty() ? 0 : drive.update(parts,changed,replaced);
+        if (changed.isEmpty()) return;
+        if (geometry) rebuildStations();
+        else {
+            // 轴或电机也可能挡住出口。只重绑指向变化格的相邻通道。
+            for (Pos p : changed) for (Axis axis : Axis.values()) {
+                for (int sign=-1; sign<=1; sign+=2) {
+                    Station station = stations.get(new Lane(p.offset(axis,sign),axis));
+                    if (station != null) station.bind(stations,parts);
+                }
+            }
+        }
+        for (Tachometer probe : instruments)
+            probe.bind(parts.get(probe.source()), replaced.contains(probe.source()));
+        replaced.clear();
+    }
+
+    private void rebuildStations() {
         nips = Geometry.detect(parts);
         Map<Lane, Station> fresh = new LinkedHashMap<>();
         for (Nip nip : nips) {
@@ -157,54 +187,44 @@ public final class Workshop {
         stations = fresh;
         // 在恢复旧工位之后绑定，防止路径仍指向已丢弃的临时工位。
         for (Station station : stations.values()) station.bind(stations, parts);
-        for (Tachometer probe : instruments)
-            probe.bind(parts.get(probe.source()), replaced.contains(probe.source()));
-        replaced.clear();
-        dirty = false;
     }
 
     public List<Nip> nips() {
-        rebuild();
         return nips;
     }
 
     /** Nip.gap() 描述几何开口，此处返回实际工作辊隙，单位 m。 */
     public java.util.OptionalDouble gapM(Lane lane) {
-        rebuild();
         Station station = stations.get(lane);
         return station != null && station.adjustable()
                 ? java.util.OptionalDouble.of(station.gapM()) : java.util.OptionalDouble.empty();
     }
 
     public boolean setGapM(Lane lane, double gap) {
-        rebuild();
+        commit();
         Station station = stations.get(lane);
         return station != null && station.setGapM(gap);
     }
 
     public List<Lane> lanes() {
-        rebuild();
         return List.copyOf(stations.keySet());
     }
 
     public double speed(Pos pos) {
-        rebuild();
         return drive.speed(pos);
     }
 
     public boolean locked(Pos pos) {
-        rebuild();
         return drive.locked(pos);
     }
 
     public Optional<Reading> read(Lane lane) {
-        rebuild();
         return Optional.ofNullable(stations.get(lane)).map(Station::read);
     }
 
     /** direction 为沿通道轴的 +1 或 -1。只有返回 true 时才允许从外部扣除输入。 */
     public boolean feed(Lane lane, int direction, Workpiece piece) {
-        rebuild();
+        commit();
         Station station = stations.get(lane);
         return station != null && station.insert(Objects.requireNonNull(piece), direction);
     }
@@ -217,7 +237,6 @@ public final class Workshop {
 
     /** 只查看待交接批次，保留所有权。取用前需核对同一个 Output 实例。 */
     public List<Output> pendingOutputs() {
-        rebuild();
         return List.copyOf(outputs);
     }
 
@@ -263,7 +282,7 @@ public final class Workshop {
 
     /** 手动退料，未完成时退还整批原料。 */
     public Optional<Workpiece> extract(Lane lane) {
-        rebuild();
+        commit();
         Station station = stations.get(lane);
         return station == null ? Optional.empty() : Optional.ofNullable(station.extract());
     }
@@ -278,7 +297,7 @@ public final class Workshop {
     }
 
     void tick(Timings timing) {
-        rebuild();
+        commit();
         long start = timing == null ? 0 : System.nanoTime();
         torques.clear();
         for (Station station : stations.values()) station.load(torques);
@@ -305,8 +324,8 @@ public final class Workshop {
     }
 
     /** 旧版仿真与回放使用，整批取走连续工件，不经过标准化。游戏库存请使用 collect。 */
-    public List<Output> drainOutputs() {
-        rebuild();
+    List<Output> drainOutputs() {
+        commit();
         List<Output> result = List.copyOf(outputs);
         outputs.clear();
         return result;

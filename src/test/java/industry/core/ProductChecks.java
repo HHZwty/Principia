@@ -129,11 +129,14 @@ final class ProductChecks {
         List<Nip> original = w.nips();
         Pos remote = new Pos(32,0,0);
         w.place(remote, Part.frame());
-        check(w.nips()==original,"isolated placement recompiled");
+        w.commit();
+        check(w.nips()==original && w.lastTouchedPositions()==0,"isolated placement recompiled");
         w.remove(remote);
-        check(w.nips()==original,"isolated removal recompiled");
+        w.commit();
+        check(w.nips()==original && w.lastTouchedPositions()==0,"isolated removal recompiled");
         w.place(new Pos(16,0,0),Part.shaft(Axis.X));
-        check(w.nips()!=original,"active part did not recompile");
+        w.commit();
+        check(w.nips()==original && w.lastTouchedPositions()==1,"isolated shaft update");
         check(w.gapM(ENTRY).orElseThrow()==.0095,"lost gap on rebuild");
         Products thin = pass(w,plates,.002,THIN,4);
         pass(w,thin,.00025,FOIL,20);

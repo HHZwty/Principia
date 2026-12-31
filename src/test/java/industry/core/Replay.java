@@ -17,6 +17,7 @@ public final class Replay {
     static String trace(boolean stalled) {
         Workshop w = new Workshop();
         rolls(w, ROOT, .49, 3, stalled ? 10000 : 40000, false);
+        w.commit();
         StringBuilder csv = new StringBuilder(
                 "tick,action,omega_rad_s,load_N,lane,state,progress,mass_kg,thickness_m,length_m,item_id\n");
         for (int tick = 1; tick <= 100; tick++) {

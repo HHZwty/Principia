@@ -128,6 +128,7 @@ public final class Regression {
         run("conflicting-loop", () -> {
             Workshop w = gearing(40);
             gears(w, 1, 20);
+            w.commit();
             check(w.locked(ROOT), "incompatible ratios");
             near(w.speed(ROOT), 0);
             w.remove(new Pos(1,1,0));
@@ -142,6 +143,7 @@ public final class Regression {
         run("flywheel", () -> check(dip(true) < dip(false), "wheel did not buffer"));
         run("short-roll", () -> {
             Workshop w = mill();
+            w.commit();
             check(w.nips().size()==1 && w.nips().get(0).width()==1, "single nip");
             check(!w.feed(ENTRY,1,Workpiece.steel(1.1,.025,1,1050)), "oversize");
         });
@@ -149,6 +151,7 @@ public final class Regression {
             Workshop w = new Workshop();
             for (int y=0;y<2;y++) for(int x=y;x<y+3;x++)
                 w.place(new Pos(x,y,0),Part.roll(X,.49,false));
+            w.commit();
             var ns = w.nips();
             check(ns.size()==1 && ns.get(0).width()==2 && ns.get(0).overlapStart()==1, ns.toString());
         });
@@ -218,6 +221,7 @@ public final class Regression {
             advance(w,10);
             var before = w.read(ENTRY);
             w.place(new Pos(444,0,1),Part.frame());
+            w.commit();
             check(before.equals(w.read(ENTRY)), "lost progress");
             advance(w,100);
             grade(only(w));
@@ -232,5 +236,6 @@ public final class Regression {
         System.out.println(passed + " cases passed");
         PortChecks.run();
         ProductChecks.run();
+        LifecycleChecks.run();
     }
 }

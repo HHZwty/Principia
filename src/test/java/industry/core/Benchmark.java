@@ -46,6 +46,7 @@ public final class Benchmark {
             lanes[i] = new Lane(root, Axis.Z);
         }
         for (int i=0; i<frames; i++) w.place(new Pos(i%250, 8, i/250), Part.frame());
+        w.commit();
         if (w.nips().size() != mills) throw new AssertionError("layout");
 
         long[] isolated = new long[REBUILDS];
@@ -56,6 +57,7 @@ public final class Benchmark {
             long b = bytes();
             long t = System.nanoTime();
             if ((i&1)==0) w.place(remote, Part.frame()); else w.remove(remote);
+            w.commit();
             if (w.nips()!=original) throw new AssertionError("isolated frame recompiled");
             if (i>=0) {
                 isolated[i] = System.nanoTime()-t;
@@ -71,6 +73,7 @@ public final class Benchmark {
             if ((i&1)==0) w.place(edit,Part.shaft(Axis.X)); else w.remove(edit);
             long b = bytes();
             long t = System.nanoTime();
+            w.commit();
             int count = w.nips().size();
             long elapsed = System.nanoTime()-t;
             if (count!=mills) throw new AssertionError("rebuild");
