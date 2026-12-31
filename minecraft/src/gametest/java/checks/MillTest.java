@@ -540,7 +540,12 @@ public final class MillTest {
         });
         h.runAtTickTime(196,()->{
             h.assertTrue(speed(level,roll)==0,"Single roll still moving");
-            h.assertTrue(drops(level,roll,"hot_billet")==1,"Dismantle refund missing or duplicated");
+            // Collect the verified refund before the upper roll is put back into its cell.
+            // Otherwise the displaced billet can land outside later cleanup but inside the belt census.
+            var refund=level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                    new net.minecraft.world.phys.AABB(roll).inflate(3),e->e.isAlive() && e.getItem().is(item("hot_billet")));
+            h.assertTrue(refund.size()==1 && refund.getFirst().getItem().getCount()==1,"Dismantle refund missing or duplicated");
+            refund.getFirst().discard();
             h.assertTrue(drops(level,exit,"steel_plate_20mm")==1 && drops(level,exit,"steel_plate_10mm")==1,"Duplicate plate");
             level.setBlockAndUpdate(roll.above(),level.getBlockState(roll));
             level.setBlockAndUpdate(exit,Blocks.STONE.defaultBlockState());
@@ -898,39 +903,29 @@ public final class MillTest {
             h.assertTrue(port.insertItem(0,thin,false).isEmpty(),"Simulation mutated belt");
             h.assertTrue(!port.insertItem(0,thin,false).isEmpty(),"Belt double insert");
         });
-        // The earlier mill fixture can leave drops outside its cleanup box. Track the
-        // injected entity, and compare against the nearby stock before the test starts.
-        var existing=new java.util.HashMap<java.util.UUID,Integer>();
-        var loose=new net.minecraft.world.entity.item.ItemEntity(level,roll.getX()+.5,roll.getY()+1.1,
-                roll.getZ()-1.5,new ItemStack(item("hot_billet")));
-        java.util.function.IntSupplier newBillets=()->level.getEntitiesOfClass(
-                net.minecraft.world.entity.item.ItemEntity.class,new net.minecraft.world.phys.AABB(roll.north(2)).inflate(3),
-                e->e.isAlive() && e.getItem().is(item("hot_billet"))).stream()
-                .mapToInt(e->Math.max(0,e.getItem().getCount()-existing.getOrDefault(e.getUUID(),0))).sum();
+        var inlet=roll.north(2);
+        var loose=new net.minecraft.world.entity.item.ItemEntity(level,inlet.getX()+.5,inlet.getY()+1.1,
+                inlet.getZ()+.5,new ItemStack(item("hot_billet")));
         h.runAtTickTime(1082,()->{
             h.assertTrue(observe(h,level,roll.north(),0,8).contains("出口受阻"),"Too-thin input passed");
             use(p,roll.north(),null,false);
             h.assertTrue(p.getInventory().countItem(item("cut_steel_plate_10mm"))==1,"Manual belt recovery");
-            for (var e:level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
-                    new net.minecraft.world.phys.AABB(roll.north(2)).inflate(3),e->e.isAlive() && e.getItem().is(item("hot_billet")))) {
-                existing.put(e.getUUID(),e.getItem().getCount());
-                System.out.println("PRINCIPIA BELT: pre-existing "+e.getItem()+" at "+e.position()+" near "+roll.north(2));
-            }
+            h.assertTrue(drops(level,inlet,"hot_billet")==0,"Uncollected billet before belt test at "+inlet);
             loose.setNoPickUpDelay(); loose.setDeltaMovement(Vec3.ZERO);
-            h.assertTrue(level.addFreshEntity(loose) && newBillets.getAsInt()==1,"Expected exactly one loose input");
+            h.assertTrue(level.addFreshEntity(loose) && drops(level,inlet,"hot_billet")==1,"Expected exactly one loose input");
         });
         h.runAtTickTime(1094,()->{
-            h.assertTrue(level.getBlockEntity(roll.north(2)).getUpdateTag(level.registryAccess()).getInt("indicator")!=0,"Loose input not loaded");
-            h.assertTrue(loose.isRemoved() && newBillets.getAsInt()==0,"Loose billet still present after intake: "
-                    +loose.position()+" removed="+loose.isRemoved()+" new="+newBillets.getAsInt());
-            h.assertTrue(level.removeBlock(roll.north(2),false),"Failed to remove input belt");
+            int icon=level.getBlockEntity(inlet).getUpdateTag(level.registryAccess()).getInt("indicator");
+            h.assertTrue((Math.abs(icon)&31)==1,"Input belt is not holding a billet");
+            h.assertTrue(loose.isRemoved() && drops(level,inlet,"hot_billet")==0,"Loose billet still present after intake at "+inlet);
+            h.assertTrue(level.removeBlock(inlet,false),"Failed to remove input belt");
         });
         h.runAtTickTime(1100,()->{
-            int refunded=newBillets.getAsInt();
-            if (refunded!=1) h.fail("Belt dismantle at "+roll.north(2)+" refunded "+refunded+
-                    ", nearby items: "+level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
-                    new net.minecraft.world.phys.AABB(roll).inflate(6)).stream()
-                    .map(e->e.getItem()+" at "+e.position()).toList());
+            int refunded=drops(level,inlet,"hot_billet");
+            var local=level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                    new net.minecraft.world.phys.AABB(inlet),e->e.isAlive() && e.getItem().is(item("hot_billet")));
+            h.assertTrue(refunded==1 && local.size()==1 && local.getFirst()!=loose,
+                    "Belt dismantle at "+inlet+" refunded "+refunded+" nearby, "+local.size()+" at source");
             System.out.println("PRINCIPIA BELT: intake, backpressure, rolling, rejection, manual recovery and refund passed");
         });
         // A separate cross above the mill: each of the four corners belongs to a
