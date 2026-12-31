@@ -53,7 +53,119 @@ final class StripChecks {
         near(p.thickness(),expected.thickness()); near(p.length(),expected.length()); near(p.mass(),expected.mass());
         for (Lane l:w.lanes()) check(!w.reserved(l) && w.read(l).orElseThrow().piece().isEmpty(),"orphan "+l);
     }
+    private static final Lane LAST=END.next(1).next(1);
+    private static final Pos LAST_DRIVE=LAST.pos().offset(X,-3);
+    private static final Workpiece PLATE=Workpiece.steel(.1,.010,2.5,1050);
+    private static Workshop train(int sign,double length,double... speeds) {
+        Workshop w=new Workshop();
+        double[] gaps={.006,.005,.004,.003};
+        for (int i=0;i<speeds.length;i++) {
+            Pos p=ROOT.offset(Z,sign*2*i);
+            rolls(w,p,.49,sign*speeds[i],4e6,false);
+            w.place(p.offset(X,-1).offset(Y,-1),Part.frame());
+            if (i==0) continue;
+            Pos belt=p.offset(Z,-sign);
+            w.place(belt,Part.belt(X,.25));
+            w.place(belt.offset(X,-1),Part.motor(X,sign*4,2000));
+        }
+        w.commit();
+        for (int i=0;i<speeds.length;i++)
+            check(w.setGapM(new Lane(ROOT.offset(Z,sign*2*i),Z),gaps[i]),"train gaps");
+        check(w.feed(ENTRY,sign,Workpiece.steel(.1,.010,length,1050)),"train feed");
+        return w;
+    }
+    private static Workshop triple() {
+        Workshop w=train(1,2.5,3,5,3);
+        advance(w,90);
+        var s=w.strip(ENTRY).orElseThrow();
+        check(s.stands()==3 && s.pair()==2 && s.state()==PILEUP,"wrong slow span "+s);
+        near(s.targetRatio(),1.2);
+        near(s.inFlightM3(),.0022);
+        near(w.read(ENTRY).orElseThrow().progress(),.88);
+        near(w.strip(END).orElseThrow().section().thickness(),.006);
+        near(w.strip(END).orElseThrow().consumedM(),.010*2/.006*.5);
+        near(w.strip(LAST).orElseThrow().section().thickness(),.005);
+        near(w.strip(LAST).orElseThrow().consumedM(),0);
+        return w;
+    }
+    private static void multi() {
+        // At 2.2 m the input volume exactly fills the two spans: no triple bite.
+        for (double length:new double[]{2.199999,2.2,2.200001}) {
+            Workshop w=train(1,length,3,5,3);
+            advance(w,90);
+            check(w.strip(LAST).orElseThrow().stands()==(length>2.2 ? 3 : 2),"triple threshold");
+        }
+        Workshop w=train(1,2.5,3,5,3);
+        for (int i=0;i<80;i++) w.tickInterlocked(Set.of(),Set.of(),(from,out,to,dir,p)->!LAST.equals(to));
+        check(w.read(ENTRY).orElseThrow().state()==STRIP_WAIT && !w.reserved(LAST) && w.reserved(END),"lost active span while waiting");
+        double load=w.diagnose(END).orElseThrow().shafts().get(0).requiredTorque();
+        w=reload(w);
+        check(w.reserved(END) && !w.reserved(LAST),"reload bypassed admission");
+        w.tickInterlocked();
+        check(w.reserved(LAST),"failed admission retry");
+        near(w.diagnose(END).orElseThrow().shafts().get(0).requiredTorque(),load);
+        w=reload(triple());
+        for (Lane lane:new Lane[]{BELT,END,END.next(1),LAST}) {
+            check(!w.feed(lane,1,LONG) && w.extract(lane).isEmpty(),"multi duplicate");
+            w.tickInterlocked(Set.of(lane),Set.of());
+            check(w.strip(ENTRY).orElseThrow().state()==STRIP_STOPPED,"remote brake");
+            advance(w,5);
+        }
+        w.place(LAST_DRIVE,Part.motor(X,7,4e6)); advance(w,5);
+        check(w.strip(END).orElseThrow().state()==TENSION,"remote tension");
+        w.remove(LAST_DRIVE); w.tickInterlocked();
+        check(w.strip(ENTRY).orElseThrow().state()==STRIP_STOPPED,"remote power loss");
+        w=reload(w);
+        w.place(LAST_DRIVE,Part.motor(X,6,4e6));
+        for (int i=0;i<30 && w.strip(LAST).orElseThrow().consumedM()==0;i++) w.tickInterlocked();
+        check(w.strip(LAST).orElseThrow().consumedM()>0,"no three-way advance");
+        w=reload(w);
+        for (int i=0;i<30 && w.reserved(END);i++) w.tickInterlocked();
+        check(!w.reserved(BELT) && w.strip(LAST).orElseThrow().owner().equals(END),"handoff lost head");
+        near(w.read(END).orElseThrow().progress(),.52);
+        near(w.strip(LAST).orElseThrow().consumedM(),.6);
+        advance(w,150);
+        one(w,PLATE.reducedTo(.004),Workshop.Reason.EXIT);
+        for (int i=0;i<5;i++) {
+            w=triple(); w.remove(ROOT.offset(Z,i)); w.commit(); advance(w,30);
+            one(w,PLATE,Workshop.Reason.DISMANTLED);
+        }
+        w=triple();
+        check(w.extract(ENTRY).orElseThrow().equals(PLATE),"wrong refund");
+        for (Lane l:w.lanes()) check(w.strip(l).isEmpty(),"stranded link");
+        w=train(-1,4,3,5,6,4);
+        advance(w,100);
+        check(w.strip(ENTRY).orElseThrow().stands()==4 && w.strip(ENTRY).orElseThrow().pair()==3,"reverse fourth stand");
+        w=reload(w);
+        w.place(ROOT.offset(Z,-6).offset(X,-3),Part.motor(X,-7.5,4e6));
+        advance(w,180);
+        one(w,Workpiece.steel(.1,.010,4,1050).reducedTo(.003),Workshop.Reason.EXIT);
+        // Back pressure: new material can enter a released stand while the
+        // preceding sheet still owns the next one. Keep the exit blocked first.
+        w=train(1,2.5,3,5,6);
+        int fed=1;
+        for (int i=0;i<850;i++) {
+            if (fed<6 && w.feed(ENTRY,1,PLATE)) fed++;
+            if (i<180) w.tickInterlocked(Set.of(),Set.of(),(from,out,to,dir,p)->to!=null);
+            else w.tickInterlocked();
+            if (i==175) {
+                check(fed==2 && w.pendingOutputs().isEmpty() && w.reserved(END)
+                        && w.read(ENTRY).orElseThrow().state()==STRIP_WAIT
+                        && w.read(LAST).orElseThrow().state()==OUTPUT_BLOCKED,"pipeline back pressure");
+                near(w.read(ENTRY).orElseThrow().progress(),.88);
+                w=reload(w);
+            }
+        }
+        var plates=w.drainOutputs();
+        check(fed==6 && plates.size()==6,"pipeline count");
+        for (var out:plates) {
+            check(out.reason()==Workshop.Reason.EXIT,"pipeline exit");
+            near(out.piece().mass(),PLATE.mass()); near(out.piece().length(),6.25);
+        }
+        System.out.println("PASS multi: thresholds, admission, load, faults, handoffs, dismantling, reverse four stands and save/load");
+    }
     static void run() {
+        multi();
         for (double len:new double[]{.0039,.999999,1}) {
             Workshop w=line(len,1,1,2);
             boolean seen=false;

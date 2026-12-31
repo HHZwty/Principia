@@ -233,12 +233,12 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
         var status=MillMenu.status(w,nip,c,reading,pending,d.missingSupports());
         rows.add(new Row(PATH.color,fmt("%s  /  辊隙 %.1f mm",MillTool.title(w,nip),d.gapM()*1000),fmt("%s %.1f mm",MillTool.title(w,nip).replace("轧机 · ","").replace("轧机控制台","辊隙"),d.gapM()*1000),4));
         boolean fault=switch(status) { case IDLE,RUNNING,STOPPED,FINISH,DUAL -> false; default -> true; };
-        String progress=pending ? " · 成品待取" : occupied ? fmt(" · %.0f%%",Math.floor(reading.progress()*100)) : "";
+        String progress=pending ? " · 成品待取" : occupied ? fmt(" · %.0f%%",Math.floor(reading.progress()*100+1e-9)) : "";
         rows.add(new Row(fault?ALERT:PATH.color,status.label+progress,status.label+progress,fault?7:4));
         w.strip(lane).ifPresent(s->{
-            String ratio=fmt("后/前架 %.3f → %.3f",s.actualRatio(),s.targetRatio());
+            String ratio=fmt("%d架 %d→%d  %.3f → %.3f",s.stands(),s.pair(),s.pair()+1,s.actualRatio(),s.targetRatio());
             rows.add(new Row(fault?ALERT:PATH.color,ratio+" · 线速比",ratio,6));
-            rows.add(new Row(PATH.color,fmt("架距 %.0f mm · 后架已咬入 %.1f mm",s.spacingM()*1000,s.consumedM()*1000),"",1));
+            rows.add(new Row(PATH.color,fmt("本跨 %.0f mm · 已咬入 %.1f mm",s.spacingM()*1000,s.consumedM()*1000),"",1));
         });
         BlockPos support=null;
         if (!d.missingSupports().isEmpty()) {

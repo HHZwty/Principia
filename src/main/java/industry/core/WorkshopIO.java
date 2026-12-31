@@ -81,7 +81,13 @@ final class WorkshopIO {
             }
         }
         void station(Station.Snapshot s) throws IOException {
-            writeDouble(s.settingM()); writeUTF(s.state().name());
+            writeDouble(s.settingM());
+            // The alpha.15 state already implies one span. A waiting head alone
+            // implies none, so a waiting chain also needs an explicit count.
+            if (s.spans()>1 || s.spans()==1 && s.state()==Workshop.State.STRIP_WAIT) {
+                writeUTF("STRIP_CHAIN"); writeInt(s.spans());
+            }
+            writeUTF(s.state().name());
             if (s.piece()!=null) {
                 piece(s.piece()); writeInt(s.direction()); writeDouble(s.distance());
             }
@@ -132,9 +138,19 @@ final class WorkshopIO {
         }
         Station.Snapshot station() throws IOException {
             double gap = readDouble();
-            var state = Workshop.State.valueOf(readUTF());
-            return state == Workshop.State.EMPTY ? new Station.Snapshot(gap,state,null,0,0)
-                    : new Station.Snapshot(gap,state,piece(),readInt(),readDouble());
+            String key=readUTF();
+            boolean chain=key.equals("STRIP_CHAIN");
+            int links=chain ? count() : 0;
+            var state=Workshop.State.valueOf(chain ? readUTF() : key);
+            boolean engaged=switch (state) {
+                case DUAL, PILEUP, TENSION, STRIP_STOPPED -> true;
+                default -> false;
+            };
+            if (chain && (links==0 || !engaged && state!=Workshop.State.STRIP_WAIT))
+                throw new IOException("Invalid strip state");
+            if (!chain && engaged) links=1;
+            return state == Workshop.State.EMPTY ? new Station.Snapshot(gap,state,null,0,0,0)
+                    : new Station.Snapshot(gap,state,piece(),readInt(),readDouble(),links);
         }
     }
 }

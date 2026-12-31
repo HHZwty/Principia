@@ -45,11 +45,12 @@ public final class Workshop {
     }
 
     /** One owner; the intermediate section has passed the first nip, not the second.
-     * Ratios are downstream / upstream entrance speeds, not shaft RPM. */
+     * Section and consumed length describe the local span. Speed ratios refer to
+     * the first mismatched pair, otherwise the local pair (1-based from owner).
+     * In-flight volume sums all occupied spans, not inventory copies. */
     public record StripReading(Lane owner, Lane downstream, State state, Workpiece section,
-                               double spacingM, double consumedM, double actualRatio, double targetRatio) {
-        public double inFlightM3() { return spacingM * section.width() * section.thickness(); }
-    }
+                               double spacingM, double consumedM, double actualRatio, double targetRatio,
+                               int stands, int pair, double inFlightM3) {}
 
     public boolean reserved(Lane lane) {
         Station s=stations.get(lane);
@@ -198,12 +199,15 @@ public final class Workshop {
                         in.readDouble(),in.readBoolean()));
         }
         if (in.count()!=w.stations.size()) throw new IOException("Station count changed");
+        var strips=new LinkedHashMap<Station,Integer>();
         for (var station : w.stations.values()) {
             if (!station.lane.equals(in.lane())) throw new IOException("Station mismatch");
-            station.restore(in.station());
+            var saved=in.station();
+            station.restore(saved);
+            if (saved.spans()>0) strips.put(station,saved.spans());
         }
         // Reservations are derived from the single saved owner, after restoring all gaps.
-        for (Station station : w.stations.values()) station.restoreStrip();
+        strips.forEach(Station::restoreStrip);
         for (int i=in.count(); i>0; i--) {
             Lane lane = in.lane();
             Reason reason = Reason.valueOf(in.readUTF());
@@ -367,8 +371,9 @@ public final class Workshop {
             }
             for (Station station:stations.values()) station.bind(side,station.mouth(side,stations,parts),mouths);
         }
+        for (Station station:stations.values()) station.bindStrips();
         for (Station station:stations.values()) {
-            if (!station.bindStrips())
+            if (!station.intact())
                 outputs.add(new Output(station.lane,Reason.DISMANTLED,station.extract(),Optional.empty()));
         }
     }

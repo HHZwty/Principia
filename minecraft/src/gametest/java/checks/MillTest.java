@@ -1128,4 +1128,92 @@ public final class MillTest {
             h.succeed();
         });
     }
+
+    @GameTest(template="empty",templateNamespace="principia_test",timeoutTicks=520)
+    public static void multiStandStrip(GameTestHelper h) {
+        var level=h.getLevel();
+        var p=h.makeMockServerPlayerInLevel();
+        p.setGameMode(GameType.CREATIVE);
+        String pass=System.getProperty("principia.test.restart", "");
+        var site=pass.isEmpty() ? h.absolutePos(new BlockPos(7,4,7)) :
+                new BlockPos(Integer.getInteger("principia.test.x",8)-64,52,Integer.getInteger("principia.test.z",8));
+        var cp=new ChunkPos(site);
+        var root=new BlockPos(Math.clamp(site.getX(),cp.getMinBlockX()+2,cp.getMaxBlockX()-4),
+                site.getY(),Math.clamp(site.getZ(),cp.getMinBlockZ()+1,cp.getMaxBlockZ()-5));
+        var middle=root.south(2);
+        var last=root.south(4);
+        var box=last.east(2);
+        p.setPos(root.getX()+.5,root.getY(),root.getZ()-3.5);
+        if (!pass.isEmpty()) {
+            level.setChunkForced(cp.x,cp.z,true);
+            level.getChunkAt(root);
+        }
+        if (!pass.equals("read")) {
+            h.assertTrue(level.isEmptyBlock(root),"Multi-stand fixture occupied");
+            level.setBlockAndUpdate(root.below(2),Blocks.STONE.defaultBlockState());
+            p.setItemInHand(InteractionHand.OFF_HAND,new ItemStack(item("steel_plate_10mm")));
+            use(p,root.below(2),"tandem_plan",true);
+            h.assertTrue(p.getOffhandItem().is(item("steel_plate_10mm")),"Plan consumed sample");
+            p.getInventory().clearContent();
+            for (var q:new BlockPos[]{middle.east(2),box})
+                h.assertTrue(level.getBlockState(q).is(net.minecraft.world.level.block.Block.byItem(item("cvt"))),"Missing multi-stand CVT");
+            h.runAtTickTime(12,()->{
+                use(p,root,"steel_plate_10mm",false);
+                h.assertTrue(p.getMainHandItem().isEmpty(),"10 mm feed failed");
+            });
+            h.runAtTickTime(80,()->{
+                String a=observe(h,level,root,0,8);
+                h.assertTrue(a.contains("48%") && a.contains("1.000 → 1.667"),"First span mismatch: "+a);
+                p.setPos(box.getX()+.5,box.getY(),box.getZ()+2.5);
+                use(p,middle.east(2),null,false);
+                adjust(p,p.containerMenu.containerId,0,5.0/3);
+                p.closeContainer();
+            });
+        }
+        h.runAtTickTime(184,()->{
+            String a=observe(h,level,root,0,8);
+            h.assertTrue(a.contains("88%") && a.contains("堆钢风险"),"Missing three-stand hold: "+a);
+            for (var q:new BlockPos[]{root,middle,last}) {
+                String s=observe(h,level,q,0,8);
+                h.assertTrue(s.contains("3架 2→3") && s.contains("0.600 → 1.200"),"Wrong problem span: "+s);
+            }
+            for (var q:new BlockPos[]{root.south(),last.north()})
+                h.assertTrue(observe(h,level,q,0,8).contains("连轧占用"),"Unreserved conveyor at "+q);
+            p.setPos(box.getX()+.5,box.getY(),box.getZ()+2.5);
+            for (var q:new BlockPos[]{middle,last}) {
+                use(p,q,null,false);
+                h.assertTrue(!p.containerMenu.clickMenuButton(p,2) && !p.containerMenu.clickMenuButton(p,1005),"Reserved stand edited");
+                p.closeContainer();
+            }
+            if (!pass.isEmpty()) System.out.println("PRINCIPIA RESTART: three stands at 88%, both belts reserved "+pass);
+            if (pass.equals("write")) {
+                level.setChunkForced(cp.x,cp.z,false);
+                h.succeed();
+                return;
+            }
+            use(p,box,null,false);
+            adjust(p,p.containerMenu.containerId,0,2);
+            p.closeContainer();
+            p.setPos(root.getX()+.5,root.getY(),root.getZ()-3.5);
+        });
+        if (pass.equals("write")) return;
+        h.runAtTickTime(430,()->{
+            var results=level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                    new net.minecraft.world.phys.AABB(last.south()).inflate(3),e->e.isAlive() && e.getItem().is(item("workpiece")));
+            h.assertTrue(results.size()==1 && results.getFirst().getItem().getCount()==1,"Expected one whole plate: "+results+observe(h,level,root,0,8));
+            var tag=results.getFirst().getItem().get(net.minecraft.core.component.DataComponents.CUSTOM_DATA).copyTag().getCompound("principia:workpiece");
+            h.assertTrue(tag.getInt("gauge")==40 && tag.getInt("units")==250000,"Multi-stand strip volume changed: "+tag);
+            if (pass.equals("read")) {
+                results.getFirst().discard();
+                for (int x=-2;x<=4;x++) for (int y=-1;y<=2;y++) for (int z=-1;z<=5;z++) {
+                    var q=root.offset(x,y,z);
+                    if (BuiltInRegistries.BLOCK.getKey(level.getBlockState(q).getBlock()).getNamespace().equals("principia")) level.removeBlock(q,false);
+                }
+                level.removeBlock(root.below(2),false);
+                level.setChunkForced(cp.x,cp.z,false);
+            }
+            System.out.println("PRINCIPIA MULTI: 48%, 5/3, 88%, 2x, one 4 x 6250 mm plate");
+            h.succeed();
+        });
+    }
 }

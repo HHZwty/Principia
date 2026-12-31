@@ -41,6 +41,7 @@ final class MillTool extends Item {
             lines.add(Component.literal("右键平地 · 6 × 7 × 4 · 北进南出 · 自动接料"));
             lines.add(Component.literal("单动力源 · 25 → 20 → 15 → 10 mm · 整件交接").withStyle(net.minecraft.ChatFormatting.AQUA));
             lines.add(Component.literal("潜行右键 · 7 × 7 × 4 · 连轧试车 · 末架调到 3/2").withStyle(net.minecraft.ChatFormatting.GOLD));
+            lines.add(Component.literal("副手持 10 mm 长钢板潜行搭建 · 三架同咬 · 5/3 和 2").withStyle(net.minecraft.ChatFormatting.AQUA));
             return;
         }
         if (mode==Mode.ROTARY_PLAN) {
@@ -260,8 +261,8 @@ final class MillTool extends Item {
         else say(player,"%s  ·  入口 %s  ·  出口 %s",title(w,n),
                 block(w.port(lane,-sign).pos()).toShortString(),block(w.port(lane,sign).pos()).toShortString());
         say(player,"辊隙 %.1f mm  ·  进度 %.0f%%  |  %s",1000*d.gapM(),100*d.reading().progress(),d.action());
-        w.strip(lane).ifPresent(s -> say(player,"连轧 · 后/前架线速比 %.4f → %.4f · 后架已咬入 %.1f mm · 在上游 %s 取回",
-                s.actualRatio(),s.targetRatio(),1000*s.consumedM(),block(s.owner().pos()).toShortString()));
+        w.strip(lane).ifPresent(s -> say(player,"%d 架连轧 · 第 %d→%d 架线速比 %.4f → %.4f · 本跨已咬入 %.1f mm · 在上游 %s 取回",
+                s.stands(),s.pair(),s.pair()+1,s.actualRatio(),s.targetRatio(),1000*s.consumedM(),block(s.owner().pos()).toShortString()));
         if (!d.missingSupports().isEmpty()) say(player,"缺少支撑：%s",d.missingSupports().stream().map(q -> block(q).toShortString()).toList());
         if (d.reading().state() == Workshop.State.STALLED) {
             var a = d.shafts().getFirst();

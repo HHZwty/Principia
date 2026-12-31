@@ -117,7 +117,7 @@ public final class MillScreen extends AbstractContainerScreen<MillMenu> {
                     menu.value(DEMAND)>=menu.value(CAPACITY) ? "预计堵转 · 提高扭矩或分道次轧制" :
                     menu.value(SHARED)!=0 ? "共轴各道一起启停 · 辊隙和自动送料各自设置" : "换料可轮选背包中的钢坯和钢板 · 空机停稳后可换向";
             case STRIP_WAIT -> "检查后架自动送料、空位、辊隙及输送带动力";
-            case DUAL -> "同一张带材 · 只可在上游轧机取回";
+            case DUAL -> "同一张带材 · 架号从当前持料架起算，只能在该架取回";
             case PILEUP -> "调快后架或调慢前架 · 匹配后自动续轧";
             case TENSION -> "调慢后架或调快前架 · 匹配后自动续轧";
             case STRIP_STOPPED -> "检查两架和输送带的动力、负载及旋向";
@@ -173,10 +173,12 @@ public final class MillScreen extends AbstractContainerScreen<MillMenu> {
             Steel output=done || gap>=gauge ? input : new Steel(gap,units);
             String result=done ? "已完成  "+output.label()+" ×1 · 可取回" : gap>=gauge ? "不能轧制 · 辊隙须小于来料厚度" :
                     "预计  "+output.label()+" ×1  ·  "+Steel.mm(gap)+" × "+output.lengthText()+" mm";
-            if (menu.value(TARGET)>0) {
-                double target=menu.value(TARGET)/(double)(menu.value(RESERVED)!=0 ? gauge : gap);
+            if (menu.value(STANDS)>0) {
+                double target=(menu.value(TARGET)+(menu.value(TARGET_HI)<<15))/1000.;
+                int pair=menu.value(PAIR);
                 String actual=Math.abs(menu.value(RATIO))==32767 ? "超量程" : String.format(Locale.ROOT,"%.3f",menu.value(RATIO)/1000.);
-                result=String.format(Locale.ROOT,"后/前架线速比  %s  →  %.3f  ·  ±1%%",actual,target);
+                result=String.format(Locale.ROOT,"%d 架 · %d→%d 线速比  %s → %.3f  ±1%%",
+                        menu.value(STANDS),pair,pair+1,actual,target);
             }
             text(g,result,19,140,TEAL,262);
         }

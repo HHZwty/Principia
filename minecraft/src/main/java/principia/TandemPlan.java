@@ -20,6 +20,7 @@ import static principia.MillTool.say;
 final class TandemPlan {
     private TandemPlan() {}
     static void build(ServerLevel level, BlockPos floor, Player player,boolean strip) {
+        boolean multi=strip && player.getOffhandItem().is(Principia.THIN.get());
         int wheels=strip ? 3 : 2;
         int east=wheels+1;
         var chunk=new ChunkPos(floor);
@@ -29,7 +30,7 @@ final class TandemPlan {
         for (int z=0;z<=4;z++) {
             BlockPos base=root.south(z);
             plan.put(base.east(wheels),PULLEY);
-            if (strip) plan.put(base.east(2),z==4 ? CVT : SHAFT);
+            if (strip) plan.put(base.east(2),z==4 || multi && z==2 ? CVT : SHAFT);
             if (z%2!=0) {
                 plan.put(base,BELT);
                 plan.put(base.east(),SHAFT);
@@ -74,7 +75,7 @@ final class TandemPlan {
         }
         var w=data.at(root);
         w.commit();
-        int[] gaps=strip ? new int[]{15,10,8} : new int[]{20,15,10};
+        int[] gaps=multi ? new int[]{6,5,4} : strip ? new int[]{15,10,8} : new int[]{20,15,10};
         for (int step=0;step<3;step++) {
             var lane=new Lane(pos(root.south(2*step)),Axis.Z);
             var nip=w.nips().stream().filter(n -> Lane.of(n).equals(lane)).findFirst().orElse(null);
@@ -89,7 +90,8 @@ final class TandemPlan {
             if (!player.getInventory().contains(stack) && player.getInventory().getFreeSlot()>=0)
                 player.getInventory().add(stack.copyWithCount(item==Principia.BILLET.get() ? 8 : 1));
         }
-        if (strip) say(player,"连轧试车 · 25 → 15 → 10 → 8 mm。北端 %s 投一块热钢坯，堆钢时将末架东侧变速箱调至 3/2。",root.north().toShortString());
+        if (multi) say(player,"三架同咬 · 10 → 6 → 5 → 4 mm。北端 %s 投长钢板，第二架调 5/3，第三架调 2。",root.north().toShortString());
+        else if (strip) say(player,"连轧试车 · 25 → 15 → 10 → 8 mm。北端 %s 投一块热钢坯，堆钢时将末架东侧变速箱调至 3/2。",root.north().toShortString());
         else say(player,"三架自动 · 25 → 20 → 15 → 10 mm。北端 %s 投热钢坯，南端收整张长钢板。",root.north().toShortString());
     }
 }

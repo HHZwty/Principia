@@ -118,27 +118,40 @@ public final class Benchmark {
         row(csv,scene,"transport",move,-1);
     }
 
-    // 250 pairs, each rolling one full billet already drawn to 0.4 mm x 62.5 m.
-    // The entire sample window lies inside the overlap (no item churn or idle lanes).
-    private static void strips(StringBuilder csv,int pairs) {
+    // Full billets drawn to 0.4 mm x 62.5 m. The sample window stays inside
+    // the overlap, without admissions, handoffs or empty stands.
+    private static void strips(StringBuilder csv,int lines,boolean triple) {
         Workshop w=new Workshop();
-        Lane[] starts=new Lane[pairs];
-        for (int i=0;i<pairs;i++) {
+        int stands=triple ? 3 : 2;
+        Lane[] starts=new Lane[lines];
+        for (int i=0;i<lines;i++) {
             Pos p=ROOT.offset(Axis.X,i*8);
-            rolls(w,p,.49,.5,60000,false);
-            rolls(w,p.offset(Axis.Z,2),.49,1,30000,false);
-            w.place(p.offset(Axis.Z,2).offset(Axis.X,-1).offset(Axis.Y,-1),Part.frame());
-            w.place(p.offset(Axis.Z,1),Part.belt(Axis.X,.25));
-            w.place(p.offset(Axis.Z,1).offset(Axis.X,-1),Part.motor(Axis.X,2,2000));
             starts[i]=new Lane(p,Axis.Z);
+            for (int j=0;j<stands;j++) {
+                Pos at=p.offset(Axis.Z,2*j);
+                double ratio=j==0 ? 1 : triple && j==1 ? 4.0/3 : 2;
+                rolls(w,at,.49,.5*ratio,60000/ratio,false);
+                if (j==0) continue;
+                w.place(at.offset(Axis.X,-1).offset(Axis.Y,-1),Part.frame());
+                Pos belt=at.offset(Axis.Z,-1);
+                w.place(belt,Part.belt(Axis.X,.25));
+                w.place(belt.offset(Axis.X,-1),Part.motor(Axis.X,2,2000));
+            }
         }
         w.commit();
         for (Lane l:starts) {
-            if (!w.setGapM(l,.0002) || !w.setGapM(l.next(1).next(1),.0001)
-                    || !w.feed(l,1,Workpiece.steel(.1,.0004,62.5,1050))) throw new AssertionError("strip setup");
+            Lane at=l;
+            for (int j=stands;j>0;j--) {
+                if (!w.setGapM(at,j*.0001)) throw new AssertionError("strip gaps");
+                at=at.next(1).next(1);
+            }
+            if (!w.feed(l,1,Workpiece.steel(.1,.0004,62.5,1050))) throw new AssertionError("strip setup");
         }
         advance(w,WARMUP);
-        for (Lane l:starts) if (w.strip(l).orElseThrow().state()!=Workshop.State.DUAL) throw new AssertionError("warmup");
+        for (Lane l:starts) {
+            var s=w.strip(l).orElseThrow();
+            if (s.state()!=Workshop.State.DUAL || s.stands()!=stands) throw new AssertionError("warmup");
+        }
         long[] tick=new long[SAMPLES];
         long allocated=bytes();
         for (int i=0;i<SAMPLES;i++) {
@@ -146,10 +159,10 @@ public final class Benchmark {
             w.tick();
             tick[i]=System.nanoTime()-start;
         }
-        row(csv,"dual"+pairs,"tick",tick,bytes()-allocated);
+        row(csv,(triple ? "triple" : "dual")+lines,"tick",tick,bytes()-allocated);
         for (Lane l:starts) {
             var s=w.strip(l).orElseThrow();
-            if (s.state()!=Workshop.State.DUAL || s.consumedM()<40) throw new AssertionError("not moving");
+            if (s.state()!=Workshop.State.DUAL || s.stands()!=stands || s.consumedM()<30) throw new AssertionError("not moving");
         }
     }
 
@@ -158,7 +171,8 @@ public final class Benchmark {
         StringBuilder csv = new StringBuilder("scene,stage,n,mean_ms,p95_ms,p99_ms,max_ms,bytes_per_op\n");
         measure(csv,"idle500",500,0,false);
         measure(csv,"active500",500,0,true);
-        strips(csv,250);
+        strips(csv,250,false);
+        strips(csv,250,true);
         measure(csv,"mixed50000",500,43500,true);
         measure(csv,"dense50000",3846,2,true);
         System.out.print(csv);

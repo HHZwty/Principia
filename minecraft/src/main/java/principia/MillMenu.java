@@ -22,18 +22,18 @@ final class MillMenu extends AbstractContainerMenu {
     static final int GAP=0, PROGRESS=1, RPM=2, STATUS=3, OCCUPIED=4, STOCK=5, GAUGE=6,
             DEMAND=7, CAPACITY=8, MODE=9, REV=10, AUTOMATIC=11, STILL=12, SHARED=13,
             SUPPORT_X=14, SUPPORT_Y=15, SUPPORT_Z=16, FLOW=17, MISSING=18, UNITS_LO=19, UNITS_HI=20,
-            RESERVED=21, RATIO=22, TARGET=23;
+            RESERVED=21, RATIO=22, TARGET=23, TARGET_HI=24, STANDS=25, PAIR=26;
     enum Status {
         IDLE("待机"), RUNNING("轧制中"), STALLED("堵转 · 检查过载"), BROKEN("支撑缺失"),
         DRIVE("传动中断"), BLOCKED("出口被挡"), WRONG("检查旋向"), NO_GRIP("无法咬入"),
         STOPPED("停机"), EMERGENCY("急停锁定"), FINISH("收尾停机"),
-        STRIP_WAIT("带头等待后架"), DUAL("双架咬入"), PILEUP("堆钢风险 · 后架慢"),
+        STRIP_WAIT("带头等待后架"), DUAL("连续咬入"), PILEUP("堆钢风险 · 后架慢"),
         TENSION("拉紧风险 · 后架快"), STRIP_STOPPED("连轧暂停");
         final String label;
         Status(String label) { this.label=label; }
     }
     private Steel selection=Steel.BLANK;
-    private final SimpleContainerData data = new SimpleContainerData(TARGET+1);
+    private final SimpleContainerData data = new SimpleContainerData(PAIR+1);
     private final BlockPos roll;
     private final Inventory inv;
     private final ServerLevel server;
@@ -103,6 +103,7 @@ final class MillMenu extends AbstractContainerMenu {
             case PILEUP -> Status.PILEUP;
             case TENSION -> Status.TENSION;
             case DUAL -> Status.DUAL;
+            case STRIP_WAIT -> Status.STRIP_WAIT;
             default -> Status.STRIP_STOPPED;
         };
     }
@@ -117,8 +118,11 @@ final class MillMenu extends AbstractContainerMenu {
         boolean busy=reserved || reading.piece().isPresent() || out!=null;
         data.set(RESERVED,reserved ? 1 : 0);
         data.set(RATIO,strip==null ? 0 : (int)Math.clamp(Math.round(strip.actualRatio()*1000),-32767,32767));
-        // The target is recoverable exactly from the two gauges, even for extreme foil ratios.
-        data.set(TARGET,strip==null ? 0 : Steel.gauge(w.read(strip.owner()).orElseThrow().piece().orElseThrow()));
+        // A fault may be several stands away. Do not infer its ratio from this gap.
+        int target=strip==null ? 0 : (int)Math.round(strip.targetRatio()*1000);
+        data.set(TARGET,target&32767); data.set(TARGET_HI,target>>>15);
+        data.set(STANDS,strip==null ? 0 : strip.stands());
+        data.set(PAIR,strip==null ? 0 : strip.pair());
         int gap=(int)Math.round(diagnosis.gapM()*10000);
         choose(false);
         boolean present=!stock(selection).isEmpty();
@@ -130,7 +134,7 @@ final class MillMenu extends AbstractContainerMenu {
         data.set(UNITS_LO,shown==null ? 0 : shown.units()&32767);
         data.set(UNITS_HI,shown==null ? 0 : shown.units()>>>15);
         double progress=reserved ? strip.consumedM()/strip.section().length() : reading.progress();
-        data.set(PROGRESS,out!=null ? 100 : (int)Math.floor(progress*100));
+        data.set(PROGRESS,out!=null ? 100 : (int)Math.floor(progress*100+1e-9));
         data.set(RPM,(int)Math.min(32767,Math.round(Math.abs(w.speed(pos(roll)))*30/Math.PI)));
         data.set(STATUS,status.ordinal()); data.set(OCCUPIED,busy ? 1 : 0);
         data.set(STOCK,present ? selection.gauge() : 0);
