@@ -237,5 +237,6 @@ public final class Regression {
         PortChecks.run();
         ProductChecks.run();
         LifecycleChecks.run();
+        SaveChecks.run();
     }
 }

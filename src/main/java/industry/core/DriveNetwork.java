@@ -129,6 +129,31 @@ final class DriveNetwork {
         return m == null ? 0 : m.offset + m.ratio * m.rotor.angle;
     }
 
+    // 保留参考轴的原始浮点值，读档不再投影一遍动量。各轴只需另存安装相位。
+    record Shaft(double offset, double referenceAngle, double referenceSpeed, boolean locked) {}
+
+    Shaft snapshot(Pos p) {
+        Member m = members.get(p);
+        return new Shaft(m.offset, m.rotor.angle, m.rotor.omega, m.rotor.locked);
+    }
+
+    void restore(Pos p, Shaft shaft) {
+        Member m = members.get(p);
+        Rotor r = m.rotor;
+        if (!Double.isFinite(shaft.offset) || !Double.isFinite(shaft.referenceAngle)
+                || !Double.isFinite(shaft.referenceSpeed) || (shaft.locked && shaft.referenceSpeed != 0))
+            throw new IllegalArgumentException("Invalid shaft state");
+        if (r.positions[0].equals(p)) {
+            if (r.locked && !shaft.locked) throw new IllegalArgumentException("Conflicting loop");
+            r.omega = shaft.referenceSpeed;
+            r.angle = shaft.referenceAngle;
+            r.locked = shaft.locked;
+        } else if (r.omega != shaft.referenceSpeed || r.angle != shaft.referenceAngle || r.locked != shaft.locked) {
+            throw new IllegalArgumentException("Inconsistent shaft component");
+        }
+        members.put(p, new Member(r, m.ratio, shaft.offset));
+    }
+
     void step(double seconds, Map<Pos, Double> resistingTorques) {
         if (!Double.isFinite(seconds) || seconds <= 0) throw new IllegalArgumentException("dt");
         for (Rotor rotor : rotors) rotor.resistance = 0;

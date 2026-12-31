@@ -43,6 +43,14 @@ public final class Tachometer implements IndustrialModule {
     }
 
     Pos source() { return source; }
+    Pos receiver() { return receiver; }
+    int period() { return input.periodTicks(); }
+    void restore(Sample sample, long tick) {
+        if (!connected() || sample.tick() <= 0 || sample.tick() > tick
+                || tick - sample.tick() >= period() || !Double.isFinite(sample.radiansPerSecond()))
+            throw new IllegalArgumentException("Invalid probe sample");
+        latest = sample;
+    }
 
     void update(long tick, DriveNetwork drive) {
         if (binding != null && (latest == null || tick - latest.tick() >= binding.periodTicks()))

@@ -1,5 +1,9 @@
 package industry.core;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -53,7 +57,7 @@ public final class Workshop {
     private static final double DT = 1.0 / 20;
     private final ProductCatalog catalog;
     private final TreeMap<Pos, Part> parts = new TreeMap<>();
-    private final Map<Pos, Double> torques = new HashMap<>();
+    private final Map<Pos, Double> torques = new LinkedHashMap<>();
     private final List<Output> outputs = new ArrayList<>();
     private final Map<Bin, Long> residues = new HashMap<>();
     private record Bin(Lane outlet, String itemId) {}
@@ -88,6 +92,116 @@ public final class Workshop {
 
     public void detach(Tachometer probe) {
         if (instruments.remove(probe)) probe.bind(null, true);
+    }
+
+    public List<Tachometer> instruments() { return List.copyOf(instruments); }
+
+    /** 存档是明确的提交点，不推进时间。加载新世界后重新获取探头和出料凭据。 */
+    public byte[] snapshot() throws IOException {
+        commit();
+        return WorkshopIO.encode(this);
+    }
+
+    public static Workshop restore(byte[] data) throws IOException {
+        return WorkshopIO.decode(data);
+    }
+
+    /** 同目录写入后原子替换。文件系统不支持原子替换时报告失败，保留原档。 */
+    public void save(Path path) throws IOException {
+        Path target = path.toAbsolutePath();
+        Path temp = Files.createTempFile(target.getParent(),"principia-", ".tmp");
+        try {
+            Files.write(temp,snapshot());
+            Files.move(temp,target,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(temp);
+        }
+    }
+
+    public static Workshop load(Path path) throws IOException {
+        return restore(Files.readAllBytes(path));
+    }
+
+    void writeTo(WorkshopIO.Writer out) throws IOException {
+        out.catalog(catalog);
+        out.writeLong(ticks);
+        out.writeInt(parts.size());
+        for (var entry : parts.entrySet()) {
+            out.pos(entry.getKey());
+            out.part(entry.getValue());
+        }
+        for (var entry : parts.entrySet()) {
+            if (entry.getValue().kind()==Kind.FRAME) continue;
+            var shaft = drive.snapshot(entry.getKey());
+            out.writeDouble(shaft.offset()); out.writeDouble(shaft.referenceAngle());
+            out.writeDouble(shaft.referenceSpeed()); out.writeBoolean(shaft.locked());
+        }
+        out.writeInt(stations.size());
+        for (Station station : stations.values()) {
+            out.lane(station.lane);
+            out.station(station.snapshot());
+        }
+        out.writeInt(outputs.size());
+        for (Output o : outputs) {
+            out.lane(o.location()); out.writeUTF(o.reason().name()); out.piece(o.piece());
+            out.writeUTF(o.itemId().orElse(""));
+        }
+        out.writeInt(residues.size());
+        var bins = new ArrayList<>(residues.keySet());
+        bins.sort(java.util.Comparator.comparing((Bin b) -> b.outlet.pos())
+                .thenComparing(b -> b.outlet.axis()).thenComparing(Bin::itemId));
+        for (Bin bin : bins) {
+            out.lane(bin.outlet); out.writeUTF(bin.itemId); out.writeLong(residues.get(bin));
+        }
+        out.writeInt(instruments.size());
+        for (Tachometer probe : instruments) {
+            out.pos(probe.source()); out.pos(probe.receiver()); out.writeInt(probe.period());
+            var sample = probe.latest();
+            out.writeBoolean(sample.isPresent());
+            if (sample.isPresent()) {
+                out.writeLong(sample.get().tick()); out.writeDouble(sample.get().radiansPerSecond());
+            }
+        }
+    }
+
+    static Workshop readFrom(WorkshopIO.Reader in) throws IOException {
+        Workshop w = new Workshop(in.catalog());
+        w.ticks = in.readLong();
+        if (w.ticks<0) throw new IOException("Invalid time");
+        int size = in.count();
+        for (int i=0; i<size; i++) w.place(in.pos(),in.part());
+        w.commit();
+        if (w.parts.size()!=size) throw new IOException("Duplicate position");
+        for (var entry : w.parts.entrySet()) {
+            if (entry.getValue().kind()!=Kind.FRAME)
+                w.drive.restore(entry.getKey(),new DriveNetwork.Shaft(in.readDouble(),in.readDouble(),
+                        in.readDouble(),in.readBoolean()));
+        }
+        if (in.count()!=w.stations.size()) throw new IOException("Station count changed");
+        for (var station : w.stations.values()) {
+            if (!station.lane.equals(in.lane())) throw new IOException("Station mismatch");
+            station.restore(in.station());
+        }
+        for (int i=in.count(); i>0; i--) {
+            Lane lane = in.lane();
+            Reason reason = Reason.valueOf(in.readUTF());
+            Workpiece piece = in.piece();
+            Optional<String> grade = reason==Reason.EXIT ? w.catalog.classify(piece) : Optional.empty();
+            if (!grade.orElse("").equals(in.readUTF())) throw new IOException("Product mismatch");
+            w.outputs.add(new Output(lane,reason,piece,grade));
+        }
+        for (int i=in.count(); i>0; i--) {
+            Bin bin = new Bin(in.lane(),in.readUTF());
+            long mg = in.readLong();
+            var unit = w.catalog.standards().get(bin.itemId);
+            if (mg<=0 || unit==null || mg>=unit.unitMg() || w.residues.put(bin,mg)!=null)
+                throw new IOException("Invalid residue");
+        }
+        for (int i=in.count(); i>0; i--) {
+            Tachometer probe = w.watchSpeed(in.pos(),in.pos(),in.readInt());
+            if (in.readBoolean()) probe.restore(new Tachometer.Sample(in.readLong(),in.readDouble()),w.ticks);
+        }
+        return w;
     }
 
     public Workshop() {
@@ -261,7 +375,13 @@ public final class Workshop {
      * 相同出口的同一规格共享余量。零件数表示只结转余量，不创建空堆叠。
      */
     public Optional<Receipt> collect(Output expected, long capacity) {
-        if (capacity < 0) throw new IllegalArgumentException("negative capacity");
+        return preview(expected).flatMap(offer -> confirm(offer, capacity));
+    }
+
+    /** 预览不扣料。凭据只能在当前世界、原始批次仍在且对应余量未变时确认。 */
+    public record Offer(Output output, long previousMg, Receipt receipt) {}
+
+    public Optional<Offer> preview(Output expected) {
         int i = indexOfPending(expected);
         if (i < 0 || expected.reason() != Reason.EXIT || expected.itemId().isEmpty())
             return Optional.empty();
@@ -269,15 +389,25 @@ public final class Workshop {
         ProductCatalog.Standard unit = catalog.standards().get(id);
         if (unit == null) return Optional.empty();
         Bin bin = new Bin(expected.location(), id);
-        long total = Math.addExact(expected.piece().massMg(), residues.getOrDefault(bin, 0L));
+        long previous = residues.getOrDefault(bin,0L);
+        long total = Math.addExact(expected.piece().massMg(), previous);
         long count = total / unit.unitMg();
-        if (count > capacity) return Optional.empty();
         long left = total % unit.unitMg();
         Optional<Products> batch = count == 0 ? Optional.empty() : Optional.of(new Products(id, count));
+        return Optional.of(new Offer(expected,previous,new Receipt(batch,left)));
+    }
+
+    public Optional<Receipt> confirm(Offer offer, long capacity) {
+        if (capacity < 0) throw new IllegalArgumentException("negative capacity");
+        Output expected = offer.output();
+        if (!preview(expected).filter(offer::equals).isPresent()) return Optional.empty();
+        if (offer.receipt().products().map(Products::count).orElse(0L)>capacity) return Optional.empty();
+        Bin bin = new Bin(expected.location(),expected.itemId().orElseThrow());
+        long left = offer.receipt().residueMg();
         if (left == 0) residues.remove(bin);
         else residues.put(bin, left);
-        outputs.remove(i);
-        return Optional.of(new Receipt(batch, left));
+        outputs.remove(indexOfPending(expected));
+        return Optional.of(offer.receipt());
     }
 
     /** 手动退料，未完成时退还整批原料。 */

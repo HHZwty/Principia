@@ -57,6 +57,26 @@ final class Station implements IndustrialModule {
 
     boolean occupied() { return piece != null; }
     double gapM() { return workingGapM; }
+    record Snapshot(double gap, Workshop.State state, Workpiece piece, int direction, double distance) {}
+
+    Snapshot snapshot() {
+        return new Snapshot(workingGapM,state,piece,occupied() ? direction : 0,distance);
+    }
+
+    void restore(Snapshot s) {
+        if (s.gap != workingGapM && !setGapM(s.gap)) throw new IllegalArgumentException("Invalid gap");
+        if (s.state == EMPTY) {
+            if (s.piece != null || s.direction != 0 || s.distance != 0)
+                throw new IllegalArgumentException("Invalid empty station");
+            return;
+        }
+        if (s.piece == null || !Double.isFinite(s.distance) || s.distance < 0
+                || !insert(s.piece,s.direction)) throw new IllegalArgumentException("Invalid batch");
+        state = s.state;
+        distance = s.distance;
+        if (ready()) plan = null; // 已经完成变形，阻塞期间禁止二次结算
+        else if (distance >= travel()) throw new IllegalArgumentException("Bad progress");
+    }
     boolean adjustable() { return nip != null; }
 
     /** 仅模拟压下行程，最大开口由辊径决定，不改变主轴中心的方块坐标。 */
