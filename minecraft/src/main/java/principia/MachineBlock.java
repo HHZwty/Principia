@@ -29,7 +29,7 @@ final class MachineBlock extends RotatedPillarBlock implements EntityBlock {
         b.add(POWER);
     }
     @Override public BlockState getStateForPlacement(net.minecraft.world.item.context.BlockPlaceContext ctx) {
-        if (!type.horizontalFeed()) return super.getStateForPlacement(ctx);
+        if (!type.horizontalFeed() && type!=ComponentType.KNIFE_ROTOR) return super.getStateForPlacement(ctx);
         // Top placement follows the sight line; a side click copies the axle face.
         Direction face=ctx.getClickedFace();
         Direction.Axis axle=face.getAxis().isVertical() ? ctx.getHorizontalDirection().getClockWise().getAxis() : face.getAxis();

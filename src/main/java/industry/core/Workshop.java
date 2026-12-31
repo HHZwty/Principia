@@ -236,7 +236,8 @@ public final class Workshop {
 
     private static boolean affectsGeometry(Part part) {
         return part != null && (part.isRoll() || part.kind() == Kind.FRAME
-                || part.kind() == Kind.BEARING || part.kind() == Kind.BELT || part.kind() == Kind.SHEAR);
+                || part.kind() == Kind.BEARING || part.kind() == Kind.BELT || part.kind() == Kind.SHEAR
+                || part.kind()==Kind.SHEAR_FEED || part.kind()==Kind.KNIFE_ROTOR);
     }
 
     /** 已提交部件的只读实时视图。遍历期间不可提交结构编辑。 */
@@ -280,8 +281,9 @@ public final class Workshop {
             fresh.put(station.lane, station);
         }
         parts.forEach((pos, part) -> {
-            if (part.kind() == Kind.BELT || part.kind() == Kind.SHEAR) {
+            if (part.kind() == Kind.BELT || part.kind() == Kind.SHEAR || part.kind()==Kind.SHEAR_FEED) {
                 Station station = new Station(pos, part);
+                if (part.kind()==Kind.SHEAR_FEED) station.rotary=new RotaryShear(parts,drive,pos,part);
                 fresh.put(station.lane, station);
             }
         });
@@ -333,7 +335,15 @@ public final class Workshop {
         return station != null && station.setGapM(gap);
     }
 
-    /** Zero for non-shearing stations. Stops can only be changed while empty. */
+    /** Mechanical reading only. Pitch is instantaneous, not a target or a promise. */
+    public record ShearReading(boolean assembled, boolean powered, double pitchMm) {}
+    public ShearReading rotaryShear(Lane lane) {
+        RotaryShear r=stations.get(lane).rotary;
+        if (r==null) throw new IllegalArgumentException("Not a rotary shear");
+        return new ShearReading(r.assembled,r.powered(),r.pitchMm());
+    }
+
+    /** Zero for stations without an adjustable stop. Stops can only be changed while empty. */
     public int cutLengthMm(Lane lane) { return stations.get(lane).cutLengthMm(); }
     public boolean setCutLengthMm(Lane lane,int mm) {
         commit();
@@ -498,6 +508,10 @@ public final class Workshop {
             }
         }
         parts.forEach((p,part) -> {
+            if (part.kind()==Kind.KNIFE_ROTOR) {
+                Station lower=stations.get(new Lane(p.offset(Axis.Y,-1),part.axis()==Axis.X ? Axis.Z : Axis.X));
+                if (lower==null || lower.rotary==null || !lower.rotary.assembled) drive.brake(p);
+            }
             if ((part.isRoll() && !ready.contains(p)) || (part.kind() != Kind.FRAME && !drive.powered(p)))
                 drive.brake(p);
         });
@@ -556,7 +570,14 @@ public final class Workshop {
         commit();
         long start = timing == null ? 0 : System.nanoTime();
         torques.clear();
-        for (Station station : stations.values()) station.load(torques);
+        for (Station station : stations.values()) {
+            RotaryShear rotary=station.rotary;
+            if (rotary!=null && !rotary.powered()) {
+                drive.brake(station.lane.pos());
+                if (rotary.assembled) drive.brake(rotary.knife);
+            }
+            station.load(torques);
+        }
         long loaded = timing == null ? 0 : System.nanoTime();
         drive.step(DT, torques,safety);
         ticks++;

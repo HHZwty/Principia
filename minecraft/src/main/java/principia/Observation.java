@@ -103,6 +103,9 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
                 case MOTOR -> fmt("创造动力源 · %.0f kN·m",part.maxTorque()/1000);
                 case ROLL -> fmt("光面轧辊 · Ø%.0f mm",part.radius()*2000);
                 case GEAR_20,GEAR_40,GEAR_60 -> part.teeth()+" 齿齿轮";
+                case FINE_GEAR_30,FINE_GEAR_60 -> part.teeth()+" 齿细齿轮";
+                case SHEAR_FEED -> "旋剪送料辊";
+                case KNIFE_ROTOR -> "旋剪刀轴 · 单刀";
                 case FLYWHEEL -> fmt("飞轮 · %.0f kg·m²",part.inertia());
                 case SHAFT -> "传动轴";
                 case BEARING -> "轴承";
@@ -119,7 +122,16 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
                 double omega=w.speed(p);
                 rotation=direction(part.axis(),(int)Math.signum(omega));
                 rows.add(new Row(MOTION.color,fmt("%+.1f RPM  /  %+.2f rad/s",omega*30/Math.PI,omega),fmt("%+.1f RPM",omega*30/Math.PI),3));
-                if (part.radius()>0) rows.add(new Row(MOTION.color,fmt(b.type==ComponentType.BELT?"带速  %.3f m/s":b.type==ComponentType.MECHANICAL_SHEAR?"送料  %.3f m/s":"辊面线速  %.3f m/s",Math.abs(omega)*part.radius()),fmt("%.2f m/s",Math.abs(omega)*part.radius()),b.type==ComponentType.BELT?4:0));
+                if (part.radius()>0) {
+                    String label=switch (b.type) {
+                        case BELT -> "带速";
+                        case SHEAR_FEED, MECHANICAL_SHEAR -> "送料";
+                        case KNIFE_ROTOR -> "刀尖";
+                        default -> "辊面线速";
+                    };
+                    double speed=Math.abs(omega)*part.radius();
+                    rows.add(new Row(MOTION.color,fmt("%s  %.3f m/s",label,speed),fmt("%.2f m/s",speed),b.type==ComponentType.BELT?4:0));
+                }
             }
             if (DRIVE.in(mask)) w.observe(p).ifPresent(train->{
                 var shaft=train.shaft();
@@ -152,11 +164,19 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
         if (sign==0) sign=Conveyor.sign(w,lane);
         int stop=w.cutLengthMm(lane);
         boolean shear=stop!=0;
+        boolean rotary=w.partsView().get(p).kind()==Kind.SHEAR_FEED;
+        if (rotary) {
+            String status=Conveyor.rotaryStatus(w,lane);
+            boolean fault=w.rotaryShear(lane).pitchMm()==0;
+            rows.add(new Row(fault?ALERT:PATH.color,status,status,fault?7:5));
+            reading.piece().map(Steel::from).ifPresent(s->rows.add(new Row(PATH.color,"机内 "+s.dimensions(),"",0)));
+            if (fault && sign==0) return null;
+        }
         if (shear) {
             rows.add(new Row(PATH.color,fmt("定尺 %d mm · 刀具 ≤ 20 mm",stop),fmt("定尺 %d mm",stop),5));
             reading.piece().map(Steel::from).ifPresent(s->rows.add(new Row(PATH.color,"机内 "+s.dimensions(),"",0)));
         }
-        String noPower=shear?"剪板机未接动力":"带轮未接动力";
+        String noPower=shear || rotary?"剪板机未接动力":"带轮未接动力";
         if (sign==0) { rows.add(new Row(ALERT,noPower)); return null; }
         BlockPos inlet=block(w.port(lane,-sign).pos()), exit=block(w.port(lane,sign).pos());
         boolean blocked=reading.state()==Workshop.State.OUTPUT_BLOCKED ||
@@ -165,9 +185,15 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
                 .filter(s->s.units()>s.gauge()*stop && s.units()<2*s.gauge()*stop).isPresent()
                 && !MillOutput.clear(level,block(p).below());
         blocked |= scrapBlocked;
-        String status=!w.powered(p)?noPower:reading.state()==Workshop.State.WRONG_DIRECTION?"逆向 · 请取回":
-                scrapBlocked?"下方余料口受阻":blocked?"出口受阻":reading.piece().isEmpty()?(shear?"空仓":"空带"):
-                reading.state()==Workshop.State.STALLED?"堵转 · 检查扭矩":fmt(shear?"定尺送料 %.0f%%":"输送 %.0f%%",reading.progress()*100);
+        String status;
+        if (!w.powered(p)) status=noPower;
+        else if (reading.state()==Workshop.State.WRONG_DIRECTION) status="逆向 · 请取回";
+        else if (scrapBlocked) status="下方余料口受阻";
+        else if (blocked) status="出口受阻";
+        else if (reading.piece().isEmpty()) status=shear || rotary?"空仓":"空带";
+        else if (reading.state()==Workshop.State.STALLED) status="堵转 · 检查扭矩";
+        else if (rotary && reading.state()==Workshop.State.WAITING) status="等待刀轴对位";
+        else status=fmt(rotary?"刀轴进度 %.0f%%":shear?"定尺送料 %.0f%%":"输送 %.0f%%",reading.progress()*100);
         boolean fault=blocked || !w.powered(p) || reading.state()==Workshop.State.STALLED || reading.state()==Workshop.State.WRONG_DIRECTION;
         rows.add(new Row(fault?ALERT:PATH.color,status,status,fault?7:4));
         rows.add(new Row(PATH.color,"入口 "+inlet.toShortString(),"",0));

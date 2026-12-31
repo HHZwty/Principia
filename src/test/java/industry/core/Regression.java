@@ -119,7 +119,147 @@ public final class Regression {
         check(w.drainOutputs().isEmpty() && w.lanes().stream()
                 .allMatch(l -> w.read(l).orElseThrow().piece().isEmpty()), "phantom batch");
     }
+    private static Workshop rotary(boolean fast,double rpmFactor) {
+        Workshop w=mill();
+        w.place(ROOT,Part.shearFeed(X));
+        w.place(ROOT.offset(Y,1),Part.knifeRotor(X));
+        if (fast) {
+            w.place(ROOT.offset(X,-2),Part.fineGear(X,60));
+            w.place(ROOT.offset(X,-2).offset(Y,1),Part.fineGear(X,30));
+        }
+        w.place(ROOT.offset(X,-3),Part.motor(X,3*rpmFactor,40000));
+        w.commit();
+        return w;
+    }
+    private static Workshop reload(Workshop w) {
+        try { return Workshop.restore(w.snapshot()); }
+        catch (java.io.IOException ex) { throw new AssertionError(ex); }
+    }
     public static void main(String[] args) throws java.io.IOException {
+        run("rotary-shear ratio, throughput and volume", () -> {
+            for (boolean fast:new boolean[]{false,true}) {
+                long last=0;
+                for (double factor:new double[]{1,2}) {
+                    Workshop w=rotary(fast,factor);
+                    check(w.rotaryShear(ENTRY).assembled() && !w.setCutLengthMm(ENTRY,250),"fake stop");
+                    check(!w.feed(ENTRY,1,STOCK),"thick billet");
+                    feed(w,ENTRY,1,STOCK.reducedTo(.02));
+                    w.tickInterlocked();
+                    near(w.observe(ROOT).orElseThrow().shaft().requiredTorque(),fast?24000:12000);
+                    near(w.rotaryShear(ENTRY).pitchMm(),fast?250:500);
+                    while (w.batchDirection(ENTRY)!=0 && w.ticks()<400) w.tickInterlocked();
+                    var out=w.drainOutputs();
+                    check(out.size()==(fast?5:3),"wrong count "+out);
+                    for (int i=0;i<out.size();i++) near(out.get(i).piece().length(),fast || i==2?.25:.5);
+                    near(out.stream().mapToDouble(o->o.piece().mass()).sum(),STOCK.mass());
+                    if (last!=0) check(Math.abs(2*w.ticks()-last)<6,"whole machine speed did not double throughput");
+                    last=w.ticks();
+                }
+            }
+        });
+        run("rotary-shear independent shafts and ratio change within a turn", () -> {
+            Workshop w=rotary(false,1);
+            Pos bottom=ROOT.offset(X,-2), top=bottom.offset(Y,1);
+            w.remove(bottom.offset(X,-1));
+            w.place(bottom,Part.motor(X,3,40000));
+            w.place(top,Part.motor(X,-3,40000));
+            feed(w,ENTRY,1,STOCK.reducedTo(.0165));
+            advance(w,20);
+            double progress=w.read(ENTRY).orElseThrow().progress();
+            check(progress>0 && progress<1,"no partial turn");
+            w.place(top,Part.motor(X,-6,40000));
+            w=reload(w);
+            advance(w,220);
+            var out=w.drainOutputs();
+            double first=out.get(0).piece().length();
+            check(first>.25 && first<.50,"last RPM retroactively changed the cut: "+first);
+            int total=0;
+            for(var o:out) {
+                double units=o.piece().length()*165000;
+                near(units,Math.rint(units));
+                total+=(int)Math.round(units);
+            }
+            check(total==250000,"nonstandard gauge loss");
+        });
+        run("rotary-shear line holds stock upstream until the knife runs in opposition", () -> {
+            Workshop w=rotary(false,1);
+            Pos bottom=ROOT.offset(X,-2), top=bottom.offset(Y,1);
+            w.remove(bottom.offset(X,-1));
+            w.place(bottom,Part.motor(X,3,40000));
+            w.place(top,Part.motor(X,3,40000));
+            w.place(ROOT.offset(X,1).offset(Y,-1),Part.frame());
+            for(int side:new int[]{-1,1}) {
+                Pos p=ENTRY.next(side).pos();
+                w.place(p,Part.belt(X,.25));
+                w.place(p.offset(X,1),Part.motor(X,4,40000));
+            }
+            w.commit();
+            check(w.rotaryShear(ENTRY).assembled(),"missing support");
+            feed(w,ENTRY.next(-1),1,STOCK.reducedTo(.02));
+            advance(w,60);
+            check(w.read(ENTRY.next(-1)).orElseThrow().state()==OUTPUT_BLOCKED && w.batchDirection(ENTRY)==0,"unsafe handoff");
+            w.place(top,Part.motor(X,-3,40000));
+            advance(w,350);
+            var out=w.drainOutputs();
+            // Equal motor setpoints do not impose 1:1. Only the independent knife
+            // motor bears the 12 kN·m shear load, so it settles near 70% speed.
+            check(out.size()==2,"belt line lost cuts: "+out);
+            check(Math.abs(out.get(0).piece().length()-.5/.7)<.001,"ignored independent shaft load");
+            for(var o:out) check(o.location().equals(ENTRY.next(1).next(1)),"bypassed exit belt");
+            near(out.stream().mapToDouble(o->o.piece().mass()).sum(),STOCK.mass());
+        });
+        run("rotary-shear blocked, unpowered and dismantled", () -> {
+            Workshop w=rotary(true,1);
+            Pos exit=ROOT.offset(Z,1), gear=ROOT.offset(X,-2), blade=ROOT.offset(Y,1);
+            w.place(exit,Part.frame());
+            var piece=STOCK.reducedTo(.02);
+            feed(w,ENTRY,1,piece);
+            advance(w,100);
+            check(w.read(ENTRY).orElseThrow().state()==OUTPUT_BLOCKED,"no jam");
+            w.place(gear,Part.gear(X,60));
+            w.remove(exit);
+            w=reload(w);
+            w.tickInterlocked();
+            near(w.speed(ROOT),0); near(w.speed(blade),0);
+            check(w.pendingOutputs().isEmpty() && w.read(ENTRY).orElseThrow().piece().orElseThrow().equals(piece),"mixed pitch or phantom cut");
+            w.place(gear,Part.gear(X,40));
+            w.place(gear.offset(Y,1),Part.gear(X,40));
+            w.tickInterlocked();
+            near(only(w).piece().length(),.25); // Changing gears cannot move the pending cut.
+            w.remove(ROOT.offset(X,1).offset(Z,-1));
+            w.tickInterlocked();
+            near(w.speed(ROOT),0); near(w.speed(blade),0);
+            check(!w.feed(ENTRY,1,piece),"missing support accepted stock");
+            w.remove(ROOT); w.tickInterlocked();
+            var refund=only(w);
+            check(refund.reason()==Workshop.Reason.DISMANTLED,"bad reason");
+            near(refund.piece().length(),1);
+        });
+        run("rotary-shear stall, direction and power loss", () -> {
+            Workshop w=rotary(true,1);
+            Pos motor=ROOT.offset(X,-3);
+            var piece=STOCK.reducedTo(.02);
+            w.place(motor,Part.motor(X,3,10000));
+            feed(w,ENTRY,1,piece);
+            advance(w,80);
+            check(w.read(ENTRY).orElseThrow().state()==STALLED,"no reflected load");
+            w.place(motor,Part.motor(X,3,40000));
+            advance(w,15);
+            double progress=w.read(ENTRY).orElseThrow().progress();
+            check(progress>0,"no movement");
+            w.remove(motor);
+            w=reload(w);
+            advance(w,80);
+            near(w.read(ENTRY).orElseThrow().progress(),progress);
+            w.place(motor,Part.motor(X,3,40000));
+            advance(w,350);
+            var out=w.drainOutputs();
+            check(out.size()==5,"power cycle: "+out);
+            for(var o:out) near(o.piece().length(),.25);
+            feed(w,ENTRY,-1,piece);
+            advance(w,80);
+            check(w.read(ENTRY).orElseThrow().state()==WRONG_DIRECTION && w.extract(ENTRY).orElseThrow().equals(piece),"reverse recovery");
+        });
         run("mechanical-shear limits and load", () -> {
             Workshop w=new Workshop();
             w.place(ROOT,Part.shear(X));

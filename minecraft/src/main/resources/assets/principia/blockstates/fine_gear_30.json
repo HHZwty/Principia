@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "axis=x": {
+      "model": "principia:block/fine_gear_30",
+      "x": 90,
+      "y": 90
+    },
+    "axis=y": {
+      "model": "principia:block/fine_gear_30"
+    },
+    "axis=z": {
+      "model": "principia:block/fine_gear_30",
+      "x": 90
+    }
+  }
+}

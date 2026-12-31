@@ -6,7 +6,7 @@ import java.util.Objects;
 public sealed interface Port permits Port.Rotation, Port.Material, Port.Signal {
     enum Domain { ROTATION, MATERIAL, SIGNAL }
     enum Direction { IN, OUT, BOTH }
-    enum Geometry { AXLE, PITCH_CONTACT, BELT_SURFACE, OPENING, POINT }
+    enum Geometry { AXLE, PITCH_CONTACT, FINE_PITCH, BELT_SURFACE, OPENING, POINT }
     enum Timing { CONTINUOUS, EVENT, SAMPLED }
     enum Quantity {
         ANGULAR_SPEED("rad/s"), TORQUE("N·m"), WORKPIECE("batch");
@@ -27,6 +27,7 @@ public sealed interface Port permits Port.Rotation, Port.Material, Port.Signal {
             boolean valid = switch (geometry) {
                 case AXLE -> size == 0;
                 case PITCH_CONTACT -> size >= 1 && size < 80 && size == Math.rint(size);
+                case FINE_PITCH -> size == 30 || size == 60;
                 case BELT_SURFACE -> size > 0 && size <= .5 && axis != Axis.Y;
                 default -> false;
             };

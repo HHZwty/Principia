@@ -5,9 +5,11 @@ package industry.core;
 public final class PlateShear {
     private PlateShear() {}
     static final double EPS = 1e-10;
+    static boolean stock(Workpiece input) {
+        return input.material()==Workpiece.Material.STEEL && input.width()<=.1 && input.thickness()<=.020;
+    }
     public static boolean accepts(Workpiece input, int stopMm) {
-        return input.material()==Workpiece.Material.STEEL && input.width()<=.1 && input.thickness()<=.020
-                && input.length()+EPS>=stopMm/1000.0 && valid(stopMm);
+        return stock(input) && input.length()+EPS>=stopMm/1000.0 && valid(stopMm);
     }
     static boolean valid(int mm) { return mm==250 || mm==500 || mm==1000; }
     // Simplified equivalent cutting load: cross-section × hot strength × 100 mm crank arm.

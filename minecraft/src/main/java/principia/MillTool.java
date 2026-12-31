@@ -21,7 +21,7 @@ import static principia.ComponentType.*;
 import static principia.FactoryData.*;
 
 final class MillTool extends Item {
-    enum Mode { BUILD, INSPECT, FEED, SHEAR }
+    enum Mode { BUILD, ROTARY_PLAN, INSPECT, FEED, SHEAR }
     private final Mode mode;
     @Override public Component getName(ItemStack stack) {
         if (mode!=Mode.FEED) return super.getName(stack);
@@ -32,6 +32,11 @@ final class MillTool extends Item {
     }
     @Override public void appendHoverText(ItemStack stack, TooltipContext context, java.util.List<Component> lines,
                                            net.minecraft.world.item.TooltipFlag flag) {
+        if (mode==Mode.ROTARY_PLAN) {
+            lines.add(Component.literal("右键平地 · 5 × 3 × 2 · 下送料，上刀轴 · 同速 500 mm"));
+            lines.add(Component.literal("整对换为细齿轮：下 60，上 30 → 250 mm").withStyle(net.minecraft.ChatFormatting.AQUA));
+            return;
+        }
         if (mode==Mode.SHEAR) {
             lines.add(Component.literal("放在背包内，主手持钢板右键空气剪切").withStyle(net.minecraft.ChatFormatting.AQUA));
             lines.add(Component.literal("最大厚度 20 mm · 整毫米定尺 · 零切缝"));
@@ -65,12 +70,13 @@ final class MillTool extends Item {
         Player player = ctx.getPlayer();
         BlockPos p = ctx.getClickedPos();
         BlockState state = ctx.getLevel().getBlockState(p);
-        if (mode==Mode.SHEAR || player == null || (mode != Mode.BUILD && !(state.getBlock() instanceof MachineBlock))) return InteractionResult.PASS;
+        boolean plan=mode==Mode.BUILD || mode==Mode.ROTARY_PLAN;
+        if (mode==Mode.SHEAR || player == null || (!plan && !(state.getBlock() instanceof MachineBlock))) return InteractionResult.PASS;
         if (!(ctx.getLevel() instanceof ServerLevel level)) return InteractionResult.SUCCESS;
         if (!player.isCreative()) {
             say(player,"试玩工具仅供创造模式使用。");
-        } else if (mode == Mode.BUILD) {
-            if (ctx.getClickedFace() == Direction.UP) build(level,p.above(),player);
+        } else if (plan) {
+            if (ctx.getClickedFace() == Direction.UP) build(level,p.above(),player,mode==Mode.ROTARY_PLAN);
             else say(player,"请右键平地的上表面，预留 5 × 3 × 2 格空气。");
         } else {
             Workshop w = of(level).at(p);
@@ -170,6 +176,17 @@ final class MillTool extends Item {
             if (r.loadFraction()>=.8) say(player,"%s · 整链启动需求 %.0f%%，建议减速增扭或分道次。",r.loadFraction()>=1?"§c过载§f":"高负载",100*r.loadFraction());
         });
         if (b.type == MOTOR) say(player,"启动扭矩 %d N·m。潜行右键切换 40,000 → 10,000 → 60,000。",(int)b.part(state).maxTorque());
+        if (b.type==SHEAR_FEED) {
+            Lane lane=Conveyor.lane(w,pos(p));
+            var reading=w.read(lane).orElseThrow();
+            say(player,"%s · 每转一刀 · 空手取料",Conveyor.rotaryStatus(w,lane));
+            int sign=w.batchDirection(lane);
+            if (sign==0) sign=Conveyor.sign(w,lane);
+            say(player,"%s · %s",sign==0?"检查动力及传动比":"出口 "+block(w.port(lane,sign).pos()).toShortString(),
+                    reading.piece().map(Steel::from).map(Steel::dimensions).orElse("空仓"));
+            if (reading.state()==Workshop.State.OUTPUT_BLOCKED) say(player,"出口受阻，检查前方或下游。");
+            return;
+        }
         if (b.type==MECHANICAL_SHEAR) {
             Lane lane=Conveyor.lane(w,pos(p));
             int sign=Conveyor.sign(w,lane);
@@ -223,14 +240,14 @@ final class MillTool extends Item {
         MillOutput.take(level,w,n,player);
     }
 
-    private static void build(ServerLevel level, BlockPos target, Player player) {
+    private static void build(ServerLevel level, BlockPos target, Player player, boolean rotary) {
         ChunkPos chunk = new ChunkPos(target);
         BlockPos root = new BlockPos(Math.clamp(target.getX(),chunk.getMinBlockX()+3,chunk.getMaxBlockX()-1),
                 target.getY(),Math.clamp(target.getZ(),chunk.getMinBlockZ()+1,chunk.getMaxBlockZ()-1));
         Map<BlockPos, ComponentType> plan = new LinkedHashMap<>();
         for (int y=0; y<2; y++) {
             BlockPos row = root.above(y);
-            plan.put(row,ROLL);
+            plan.put(row,rotary ? (y==0 ? SHEAR_FEED : KNIFE_ROTOR) : ROLL);
             for (int x : new int[]{-1,1}) {
                 plan.put(row.offset(x,0,0),BEARING);
                 plan.put(row.offset(x,0,-1),FRAME);
@@ -251,10 +268,13 @@ final class MillTool extends Item {
                 say(player,"放置被阻止，未完成搭建。请检查 %s。",e.getKey().toShortString()); return;
             }
         }
-        for (var tool : new Item[]{Principia.BILLET.get(),Principia.WRENCH.get(),Principia.SHEAR.get()}) {
+        Item[] tools=rotary ? new Item[]{Principia.PLATE.get(),Principia.WRENCH.get(),FINE_GEAR_60.block.get().asItem(),FINE_GEAR_30.block.get().asItem()}
+                : new Item[]{Principia.BILLET.get(),Principia.WRENCH.get(),Principia.SHEAR.get()};
+        for (var tool : tools) {
             ItemStack stack = new ItemStack(tool);
-            if (!player.getInventory().contains(stack) && player.getInventory().getFreeSlot() >= 0) player.getInventory().add(stack.copyWithCount(tool==Principia.BILLET.get() ? 8 : 1));
+            if (!player.getInventory().contains(stack) && player.getInventory().getFreeSlot() >= 0) player.getInventory().add(stack.copyWithCount(tool==Principia.BILLET.get() ? 8 : tool==Principia.PLATE.get() ? 2 : 1));
         }
-        say(player,"轧机已搭好。空手右键银色辊打开面板，热钢坯右键送料，钢板自动掉出。");
+        if (rotary) say(player,"旋剪已搭好。长厚钢板右键下辊 · 南侧出料。空仓后换细齿轮：下 60 上 30，500 → 250 mm。");
+        else say(player,"轧机已搭好。空手右键银色辊打开面板，热钢坯右键送料，钢板自动掉出。");
     }
 }

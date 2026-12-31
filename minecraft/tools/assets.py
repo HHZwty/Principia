@@ -8,7 +8,7 @@ root = Path(__file__).resolve().parents[1] / 'src/main/resources/assets/principi
 def save(file, data):
     path = root / file
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=None if "elements" in data else 2) + '\n', encoding='utf-8')
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=None if "elements" in data else 2) + '\n', encoding='utf-8', newline='\n')
 
 def png(file, im):
     path = root / ('textures/' + file + '.png')
@@ -60,16 +60,16 @@ def finish(name):
 
 elements=[]
 axle(); box([7,.2,5.9],[8,15.8,6.1],'signal'); finish('shaft')
-for name,r in [('gear_20',4),('gear_40',7.85),('gear_60',11.65),('flywheel',7.25)]:
+for name,r in [('gear_20',4),('gear_40',7.85),('gear_60',11.65),('fine_gear_30',5.25),('fine_gear_60',10.5),('flywheel',7.25)]:
     axle()
-    rim = 'brass' if name!='flywheel' else 'teal'
+    rim = 'teal' if name=='flywheel' or name.startswith('fine_') else 'brass'
     cylinder(r-.95,5.5,10.5,rim)
     cylinder((r-.95)*.80,5.2,10.8,'slate')
     for angle in (0,45):
         box([7,5,8-r+1],[9,11,8+r-1],'iron',angle)
         box([8-r+1,5,7],[8+r-1,11,9],'iron',angle)
     if name!='flywheel':
-        for angle in ((0,45) if name=='gear_20' else (0,22.5,45,-22.5)):
+        for angle in ((0,45) if name in ('gear_20','fine_gear_30') else (0,22.5,45,-22.5)):
             for x,z in [(0,1),(1,0),(0,-1),(-1,0)]:
                 cx,cz=8+x*(r-.82),8+z*(r-.82)
                 box([cx-.82,5.4,cz-.82],[cx+.82,10.6,cz+.82],rim,angle)
@@ -84,6 +84,19 @@ for i,angle in enumerate((0,22.5,45,-22.5)):
 box([7,.44,.15],[9,15.56,.26],'brass')
 for y in (.1,15.72): box([3,y,3],[13,y+.18,13],'slate')
 finish('roll')
+# Metering drum and counterknife. One full-width edge on the upper shaft.
+axle(); cylinder(7.03,1.3,14.7,'slate')
+for y in (1,12.8): cylinder(7.14,y,y+2.2,'teal')
+for angle in (0,45):
+    box([7.55,1.2,.65],[8.45,14.8,1.05],'brass',angle)
+    box([7.55,1.2,14.95],[8.45,14.8,15.35],'iron',angle)
+finish('shear_feed')
+axle(); cylinder(3.75,1.5,14.5,'iron')
+for y in (1.1,13.4): cylinder(5.1,y,y+1.5,'copper')
+box([10,1.4,6.3],[14.6,14.6,9.7],'stripe')
+box([14.6,1.7,7.4],[15.94,14.3,8.6],'steel')
+box([2.4,2,5.3],[5,14,10.7],'dark')
+finish('knife_rotor')
 for y in (0,13): box([0,y,0],[16,y+3,16],'slate')
 for x in (1,12):
     for z in (1,12): box([x,3,z],[x+3,13,z+3],'iron')
@@ -132,6 +145,9 @@ names={'mill_plan':('试验轧机搭建图','Rolling Mill Plan'),'wrench':('观�
  'long_steel_plate':('长钢板','Long Steel Plate'), 'workpiece':('中间产物','Industrial Workpiece'),
  'hot_billet':('热钢坯 · 25 mm','Hot Steel Billet · 25 mm'),'steel_plate_20mm':('长厚钢板 · 20 mm','Long Steel Plate · 20 mm'),
  'steel_plate_10mm':('长钢板 · 10 mm','Long Steel Plate · 10 mm'),'motor':('创造动力源','Creative Motor'),
+ 'rotary_shear_plan':('标准旋剪搭建图','Rotary Shear Plan'),
+ 'shear_feed':('旋剪送料辊','Shear Feed Roll'),'knife_rotor':('旋剪刀轴','Knife Rotor'),
+ 'fine_gear_30':('30 齿细齿轮','30-Tooth Fine Gear'),'fine_gear_60':('60 齿细齿轮','60-Tooth Fine Gear'),
  'mechanical_shear':('机械剪板机','Mechanical Plate Shear'),
  'belt':('机械输送带','Mechanical Conveyor'),
  'frame':('支撑机架','Support Frame'),'bearing':('轴承','Bearing'),'shaft':('传动轴','Shaft'),
@@ -146,7 +162,7 @@ for name in names:
                 key='axis='+axis+(f',power_setting={i}' if name=='motor' else '')
                 variants[key]={'model':'principia:block/'+name+suffix,**transform}
         save('blockstates/'+name+'.json',{'variants':variants})
-        save('models/item/'+name+'.json',{'parent':'principia:block/'+name,'display':{'gui':{'rotation':[40,35,0],'translation':[0,0,0],'scale':[.56]*3 if name=='gear_60' else [.66]*3}}})
+        save('models/item/'+name+'.json',{'parent':'principia:block/'+name,'display':{'gui':{'rotation':[40,35,0],'translation':[0,0,0],'scale':[.56]*3 if name in ('gear_60','fine_gear_60') else [.66]*3}}})
     else:
         model={'parent':'minecraft:item/'+('handheld' if name=='wrench' else 'generated'),'textures':{'layer0':'principia:item/'+name}}
         if name=='engineer_goggles':
@@ -164,6 +180,9 @@ im,d=icon(); d.rectangle((1,2,14,13),'#215886',ink); d.rectangle((2,3,13,12),'#3
 for x in (4,11): d.line((x,5,x,10),'#eff5db')
 for y in (5,9): d.rectangle((5,y,10,y+1),'#b2ecea')
 d.rectangle((0,1,2,14),'#d59a56',ink); d.rectangle((13,1,15,14),'#f2c67b',ink); d.line((3,8,12,8),'#ffce65'); png('item/mill_plan',im)
+d.rectangle((3,3,12,12),'#185554');d.ellipse((5,4,10,9),'#da733e',ink)
+d.line((7,6,10,9),'#fff6da',2);d.line((4,11,11,11),'#75e6cf',2)
+png('item/rotary_shear_plan',im)
 im,d=icon(); d.line((2,13,11,4),ink,5); d.line((2,13,11,4),'#e6ac59',3); d.line((3,13,11,5),'#8a5031'); d.ellipse((0,10,5,15),'#ba743a',ink);d.rectangle((2,12,3,13),ink)
 d.polygon([(7,6),(7,3),(10,0),(12,0),(10,3),(12,5),(15,2),(15,6),(12,8),(9,8)],'#baced2',ink);d.line((8,5,10,7),'#627789',2);d.point((8,7),'#73ffff');png('item/wrench',im)
 for name,h,top,side,edge in [('rolled_steel',2,'#76c7c4','#366776','#d6fffb'),('hot_billet',4,'#fa9939','#bc472b','#ffe37a'),('cut_steel_plate_20mm',2,'#acbfce','#567286','#e1f3f7'),('cut_steel_plate_10mm',1,'#95b6bd','#486379','#d3fafa')]:

@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "axis=x": {
+      "model": "principia:block/knife_rotor",
+      "x": 90,
+      "y": 90
+    },
+    "axis=y": {
+      "model": "principia:block/knife_rotor"
+    },
+    "axis=z": {
+      "model": "principia:block/knife_rotor",
+      "x": 90
+    }
+  }
+}

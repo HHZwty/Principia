@@ -30,6 +30,7 @@ public final class Principia {
     static final DeferredItem<Goggles> GOGGLES = ITEMS.register("engineer_goggles", () -> new Goggles());
     static final List<DeferredBlock<MachineBlock>> PARTS = new ArrayList<>();
     static final DeferredItem<MillTool> PLAN = tool("mill_plan", MillTool.Mode.BUILD);
+    static final DeferredItem<MillTool> ROTARY_PLAN = tool("rotary_shear_plan", MillTool.Mode.ROTARY_PLAN);
     static final DeferredItem<MillTool> WRENCH = tool("wrench", MillTool.Mode.INSPECT);
     static final DeferredItem<MillTool> BILLET = tool("hot_billet", MillTool.Mode.FEED);
     static final DeferredItem<MillTool> PLATE = tool("steel_plate_20mm", MillTool.Mode.FEED);

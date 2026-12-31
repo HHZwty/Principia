@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "axis=x": {
+      "model": "principia:block/shear_feed",
+      "x": 90,
+      "y": 90
+    },
+    "axis=y": {
+      "model": "principia:block/shear_feed"
+    },
+    "axis=z": {
+      "model": "principia:block/shear_feed",
+      "x": 90
+    }
+  }
+}

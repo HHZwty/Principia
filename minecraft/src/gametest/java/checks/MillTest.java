@@ -109,6 +109,68 @@ public final class MillTest {
         } catch(ReflectiveOperationException ex) { throw new IllegalStateException(ex); }
         finally { buf.release(); }
     }
+    @GameTest(template="empty",templateNamespace="principia_test",timeoutTicks=850)
+    public static void rotary(GameTestHelper h) {
+        ServerLevel level=h.getLevel();
+        var p=h.makeMockServerPlayerInLevel();
+        p.setGameMode(GameType.CREATIVE);
+        BlockPos site=h.absolutePos(new BlockPos(7,3,7));
+        var chunk=new ChunkPos(site);
+        BlockPos at=new BlockPos(Math.clamp(site.getX(),chunk.getMinBlockX()+3,chunk.getMaxBlockX()-1),
+                site.getY(),Math.clamp(site.getZ(),chunk.getMinBlockZ()+1,chunk.getMaxBlockZ()-2));
+        p.setPos(at.getX()+.5,at.getY(),at.getZ()-3.5);
+        for(int x=-3;x<=1;x++) for(int z=-1;z<=2;z++)
+            level.setBlockAndUpdate(at.offset(x,-1,z),Blocks.STONE.defaultBlockState());
+        use(p,at.below(),"rotary_shear_plan",false);
+        h.assertTrue(level.getBlockState(at).is(net.minecraft.world.level.block.Block.byItem(item("shear_feed"))),"No rotary shear");
+        h.runAtTickTime(10,()->{
+            h.assertTrue(observe(h,level,at,0,8).contains("500.0 mm"),"Wrong initial pitch");
+            use(p,at,"steel_plate_20mm",false);
+            h.assertTrue(p.getMainHandItem().isEmpty(),"Hand feed failed");
+        });
+        h.runAtTickTime(300,()->{
+            h.assertTrue(drops(level,at,"cut_steel_plate_20mm")==2 && drops(level,at,"workpiece")==1,"Wrong 500 mm cuts");
+            level.setBlockAndUpdate(at.west(2),net.minecraft.world.level.block.Block.byItem(item("fine_gear_60")).defaultBlockState());
+        });
+        h.runAtTickTime(310,()->{
+            h.assertTrue(speed(level,at)==0 && speed(level,at.above())==0,"Incompatible gears engaged");
+            level.setBlockAndUpdate(at.west(2).above(),net.minecraft.world.level.block.Block.byItem(item("fine_gear_30")).defaultBlockState());
+        });
+        h.runAtTickTime(325,()->{
+            h.assertTrue(observe(h,level,at,0,8).contains("250.0 mm"),"No knife acceleration");
+            var input=level.getCapability(net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK,at,Direction.NORTH);
+            var plate=new ItemStack(item("steel_plate_20mm"));
+            h.assertTrue(input!=null && !input.insertItem(0,new ItemStack(item("hot_billet")),true).isEmpty()
+                    && input.insertItem(0,plate.copy(),true).isEmpty() && input.insertItem(0,plate,false).isEmpty(),"Rotary hopper intake");
+            level.setBlockAndUpdate(at.south(),Blocks.STONE.defaultBlockState());
+        });
+        h.runAtTickTime(460,()->{
+            h.assertTrue(drops(level,at,"workpiece")==1 && observe(h,level,at,0,8).contains("出口受阻"),"Blocked blade released");
+            level.removeBlock(at.south(),false);
+        });
+        h.runAtTickTime(745,()->{
+            h.assertTrue(drops(level,at,"workpiece")==6 && drops(level,at,"cut_steel_plate_20mm")==2,"Missing 250 mm pieces");
+            for(var entity:level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                    new net.minecraft.world.phys.AABB(at).inflate(3),e -> e.isAlive() && e.getItem().is(item("workpiece")))) {
+                var tag=entity.getItem().get(net.minecraft.core.component.DataComponents.CUSTOM_DATA).copyTag().getCompound("principia:workpiece");
+                h.assertTrue(tag.getInt("gauge")==200 && tag.getInt("units")==50000,"Wrong volume");
+            }
+            // The blueprint may have supplied spare stock. Measure the inventory delta.
+            use(p,at,"steel_plate_20mm",false);
+            h.assertTrue(p.getMainHandItem().isEmpty(),"Recovery input was rejected");
+            int before=p.getInventory().countItem(item("steel_plate_20mm"));
+            use(p,at,null,false);
+            h.assertTrue(p.getInventory().countItem(item("steel_plate_20mm"))==before+1,"Manual recovery");
+            use(p,at,"steel_plate_20mm",false);
+            level.removeBlock(at.above(),false);
+        });
+        h.runAtTickTime(760,()->{
+            h.assertTrue(speed(level,at)==0 && drops(level,at,"steel_plate_20mm")==1,"Missing brake or wrong refund");
+            System.out.println("PRINCIPIA ROTARY: 500 -> 250 mm, obstruction, volume and refund passed");
+            h.succeed();
+        });
+    }
+
     @GameTest(template="empty",templateNamespace="principia_test",timeoutTicks=230)
     public static void shear(GameTestHelper h) {
         var level=h.getLevel();

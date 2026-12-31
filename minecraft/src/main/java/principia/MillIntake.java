@@ -24,7 +24,7 @@ final class MillIntake implements IItemHandler {
     }
     static void register(RegisterCapabilitiesEvent event) {
         event.registerBlock(Capabilities.ItemHandler.BLOCK,(level,p,state,be,side) ->
-                level instanceof ServerLevel server ? new MillIntake(server,p,side) : null,ComponentType.ROLL.block.get(),ComponentType.BELT.block.get(),ComponentType.MECHANICAL_SHEAR.block.get());
+                level instanceof ServerLevel server ? new MillIntake(server,p,side) : null,ComponentType.ROLL.block.get(),ComponentType.BELT.block.get(),ComponentType.MECHANICAL_SHEAR.block.get(),ComponentType.SHEAR_FEED.block.get());
     }
     static boolean accept(Workshop w,Nip nip,MillControl c,ItemStack stack,boolean simulate) {
         Steel input=Steel.read(stack);

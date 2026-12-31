@@ -22,6 +22,7 @@ public record Part(Kind kind, Axis axis, double inertia, double drag, int teeth,
         if (domain == Port.Domain.SIGNAL) return normal == axis ? SPEED : null;
         if (domain != Port.Domain.ROTATION) return null;
         if (normal == axis) return AXLES[axis.ordinal()];
+        if (kind == Kind.FINE_GEAR) return new Port.Rotation(axis, Port.Geometry.FINE_PITCH, teeth);
         if (kind == Kind.GEAR) return new Port.Rotation(axis, Port.Geometry.PITCH_CONTACT, teeth);
         if (kind == Kind.BELT && normal != Axis.Y)
             return new Port.Rotation(axis, Port.Geometry.BELT_SURFACE, radius);
@@ -39,27 +40,35 @@ public record Part(Kind kind, Axis axis, double inertia, double drag, int teeth,
                 || (kind != Kind.MOTOR && (maxTorque != 0 || targetSpeed != 0))) {
             throw new IllegalArgumentException("无效的驱动参数");
         }
-        if (kind == Kind.GEAR ? teeth < 1 || teeth >= 80 : teeth != 0) {
-            throw new IllegalArgumentException("相邻齿轮齿数之和须为 80，单轮范围为 1~79");
+        boolean validTeeth = switch (kind) {
+            case FINE_GEAR -> teeth == 30 || teeth == 60;
+            case GEAR -> teeth >= 1 && teeth < 80;
+            default -> teeth == 0;
+        };
+        if (!validTeeth) {
+            throw new IllegalArgumentException("普通齿轮为 1~79 齿，细齿轮为 30 或 60 齿");
         }
-        if ((kind == Kind.BELT || kind == Kind.SHEAR) && axis == Axis.Y) {
+        boolean horizontal = kind == Kind.BELT || kind == Kind.SHEAR || kind == Kind.SHEAR_FEED || kind == Kind.KNIFE_ROTOR;
+        if (horizontal && axis == Axis.Y) {
             throw new IllegalArgumentException("输送带和剪板机要求水平辊轴");
         }
-        boolean surface = kind == Kind.SMOOTH_ROLL || kind == Kind.TOOTHED_ROLL || kind == Kind.BELT || kind == Kind.SHEAR;
+        boolean surface = kind == Kind.SMOOTH_ROLL || kind == Kind.TOOTHED_ROLL || horizontal;
         if (surface ? !(radius > 0 && radius <= 0.5) : radius != 0) {
             throw new IllegalArgumentException("辊或带轮半径须在 (0, 0.5] m 内，其余部件填 0");
         }
     }
 
     /** Prototype continuous rim ratings in m/s (not fracture predictions). Divide by
-     * working radius to obtain rad/s. A gear's pitch radius is teeth / 80 metres. */
+     * working radius to obtain rad/s. A gear's pitch radius is teeth / (meshing pair tooth sum) metres. */
     public double ratedOmega() {
         return switch (kind) {
             case FRAME -> Double.POSITIVE_INFINITY;
             case GEAR -> 30.0 / (teeth/80.0);
+            case FINE_GEAR -> 30.0 / (teeth/90.0);
+            case KNIFE_ROTOR -> 10.0 / radius;
             case FLYWHEEL -> 10.0 / .45; // cast rim
             case BELT -> 6.0 / radius;   // flexible belt
-            case SHEAR -> 2.0 / radius;  // feed rolls
+            case SHEAR, SHEAR_FEED -> 2.0 / radius;  // feed rolls
             case SMOOTH_ROLL, TOOTHED_ROLL -> 30.0 / radius;
             case MOTOR, SHAFT, BEARING -> 30.0 / .125;
         };
@@ -92,6 +101,19 @@ public record Part(Kind kind, Axis axis, double inertia, double drag, int teeth,
 
     public static Part gear(Axis axis, int teeth) {
         return new Part(Kind.GEAR, axis, 0.02 * teeth * teeth, 0.1, teeth, 0, 0, 0);
+    }
+
+    public static Part fineGear(Axis axis, int teeth) {
+        double pitch = teeth / 90.0;
+        return new Part(Kind.FINE_GEAR, axis, 128 * pitch * pitch, .1, teeth, 0, 0, 0);
+    }
+
+    public static Part shearFeed(Axis axis) {
+        return new Part(Kind.SHEAR_FEED, axis, 4, .1, 0, .5 / (2*Math.PI), 0, 0);
+    }
+
+    public static Part knifeRotor(Axis axis) {
+        return new Part(Kind.KNIFE_ROTOR, axis, 12, .2, 0, .49, 0, 0);
     }
 
     /** 以一米长实心钢圆柱估算各段惯量。 */

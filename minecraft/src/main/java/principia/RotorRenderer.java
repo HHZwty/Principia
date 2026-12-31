@@ -27,7 +27,7 @@ public final class RotorRenderer implements BlockEntityRenderer<Rotor> {
     @Override public void render(Rotor rotor, float partial, PoseStack pose, MultiBufferSource buffers, int light, int overlay) {
         var state = rotor.getBlockState();
         if (!(state.getBlock() instanceof MachineBlock b) || !b.type.moving()) return;
-        if (b.type.horizontalFeed()) {
+        if (b.type.horizontalFeed() && b.type!=ComponentType.SHEAR_FEED) {
             belt(rotor,partial,pose,buffers,light,overlay,b);
             return;
         }
@@ -38,11 +38,23 @@ public final class RotorRenderer implements BlockEntityRenderer<Rotor> {
             case Z -> pose.mulPose(Axis.XP.rotationDegrees(90));
             case Y -> { }
         }
+        if (b.type==ComponentType.KNIFE_ROTOR && state.getValue(MachineBlock.AXIS)==net.minecraft.core.Direction.Axis.Z)
+            pose.mulPose(Axis.YP.rotationDegrees(-90));
         pose.mulPose(Axis.YP.rotation((float)rotor.phase(partial)));
         items.renderStatic(models.computeIfAbsent(b,ItemStack::new), ItemDisplayContext.NONE, light, overlay,pose,buffers,rotor.getLevel(),0);
         pose.popPose();
         if (rotor.indicator == 0) return;
         var axis=state.getValue(MachineBlock.AXIS);
+        if (b.type==ComponentType.SHEAR_FEED) {
+            int code=Math.abs(rotor.indicator);
+            double travel=Math.signum(rotor.indicator)*((code/32)/8.0-.5)*1.5;
+            boolean z=axis==net.minecraft.core.Direction.Axis.Z;
+            pose.pushPose();
+            pose.translate(.5+(z?travel:0),1,.5+(z?0:travel));
+            icon(code%32,rotor,pose,buffers,overlay);
+            pose.popPose();
+            return;
+        }
         // Pack each normal independently; signed low byte is the original horizontal display.
         int packed=rotor.indicator;
         int y=(byte)packed;

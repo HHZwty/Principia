@@ -50,6 +50,7 @@ final class Station implements IndustrialModule {
     private double workingGapM;
     private final Part transport;
     private int cutMm;
+    RotaryShear rotary;
     private Deformation.Plan plan;
     private Workpiece piece;
     private double distance;
@@ -77,12 +78,16 @@ final class Station implements IndustrialModule {
     record Snapshot(double settingM, Workshop.State state, Workpiece piece, int direction, double distance) {}
 
     Snapshot snapshot() {
-        return new Snapshot(cutMm>0 ? cutMm/1000.0 : workingGapM,state,piece,occupied() ? direction : 0,distance);
+        return new Snapshot(rotary!=null ? rotary.angle() : cutMm>0 ? cutMm/1000.0 : workingGapM,state,piece,occupied() ? direction : 0,distance);
     }
 
     void restore(Snapshot s) {
-        // Reuse the existing station setting field (metres); old mill and belt saves are unchanged.
-        if (cutMm>0) {
+        // Only the new station uses the setting slot for the angle in radians, without round-trip conversion.
+        if (rotary!=null) {
+            rotary.restore(s.settingM);
+            if ((s.state==OUTPUT_BLOCKED)!=rotary.atCut() || (s.state==EMPTY && s.settingM!=0))
+                throw new IllegalArgumentException("Invalid knife index");
+        } else if (cutMm>0) {
             int mm=(int)Math.round(s.settingM*1000);
             if (s.settingM!=mm/1000.0 || !setCutLengthMm(mm)) throw new IllegalArgumentException("Invalid stop");
         } else if (s.settingM != workingGapM && !setGapM(s.settingM)) throw new IllegalArgumentException("Invalid gap");
@@ -96,7 +101,7 @@ final class Station implements IndustrialModule {
         state = s.state;
         distance = s.distance;
         if (ready()) plan = null; // 已经完成变形，阻塞期间禁止二次结算
-        else if (distance >= travel()) throw new IllegalArgumentException("Bad progress");
+        else if (rotary==null && distance >= travel()) throw new IllegalArgumentException("Bad progress");
     }
     int cutLengthMm() { return cutMm; }
     boolean setCutLengthMm(int mm) {
@@ -114,12 +119,13 @@ final class Station implements IndustrialModule {
     }
     boolean ready() { return state == OUTPUT_BLOCKED; }
     boolean sameStructure(Station other) {
-        return java.util.Objects.equals(nip, other.nip) && java.util.Objects.equals(transport, other.transport);
+        return (rotary==null || other.rotary!=null && rotary.assembled==other.rotary.assembled)
+                && java.util.Objects.equals(nip, other.nip) && java.util.Objects.equals(transport, other.transport);
     }
 
     void dispatch(Map<Pos,Part> parts, java.util.Set<Pos> claimed, Workshop.Transfer transfer,
                   java.util.function.BiConsumer<Lane,Workpiece> eject) {
-        if (!ready()) return;
+        if (!ready() || rotary!=null && !rotary.running(direction)) return;
         Route route=route(direction);
         Station to=route.receiver();
         Pos dest=route.next().pos();
@@ -129,16 +135,18 @@ final class Station implements IndustrialModule {
         // Nothing has been cut yet. Reserve both destinations before changing ownership.
         Workpiece head=piece, tail=null;
         Lane scrap=null;
-        if (needsCut()) {
-            var cut=piece.shear(cutMm/1000.0).orElseThrow();
+        double cutAt=rotary==null ? cutMm/1000.0 : RotaryShear.cutAt(piece,distance);
+        if (cutAt>0 && piece.length()>cutAt+PlateShear.EPS) {
+            var cut=piece.shear(cutAt).orElseThrow();
             head=cut.head();
             tail=cut.tail();
-            if (tail.length()+PlateShear.EPS<cutMm/1000.0) {
+            if (rotary==null && tail.length()+PlateShear.EPS<cutAt) {
                 scrap=new Lane(lane.pos().offset(Axis.Y,-1),Axis.Y);
                 if (parts.containsKey(scrap.pos()) || claimed.contains(scrap.pos())
                         || (transfer!=null && !transfer.allow(lane,scrap,null,direction,tail))) return;
             }
         }
+        if (to!=null && to.rotary!=null && !to.rotary.running(direction)) return;
         if (to!=null && !to.accepts(head)) return;
         if (transfer!=null && !transfer.allow(lane,route.next(),to==null ? null : to.lane,direction,head)) return;
         if (to!=null && !to.insert(head,direction)) return;
@@ -149,7 +157,10 @@ final class Station implements IndustrialModule {
             eject.accept(scrap,tail);
         }
         extract();
-        if (tail!=null && scrap==null && !insert(tail,direction)) throw new IllegalStateException("Invalid shear tail");
+        if (tail!=null && scrap==null) {
+            if (!insert(tail,direction)) throw new IllegalStateException("Invalid shear tail");
+            if (rotary!=null) distance=rotary.resume();
+        }
     }
 
     private double travel() {
@@ -159,11 +170,12 @@ final class Station implements IndustrialModule {
     }
 
     Workshop.Reading read() {
-        return new Workshop.Reading(state, ready() ? 1 : occupied() ? distance / travel() : 0,
+        return new Workshop.Reading(state, ready() ? 1 : occupied() ? (rotary==null ? distance / travel() : rotary.progress()) : 0,
                 plan == null ? 0 : plan.force(), java.util.Optional.ofNullable(piece));
     }
 
     private boolean accepts(Workpiece input) {
+        if (rotary!=null) return !occupied() && rotary.assembled && PlateShear.stock(input);
         return !occupied() && input.width()<=opening.widthM() && (cutMm==0 || PlateShear.accepts(input,cutMm));
     }
 
@@ -184,6 +196,7 @@ final class Station implements IndustrialModule {
     Workpiece extract() {
         Workpiece taken = piece;
         piece = null;
+        if (rotary!=null) rotary.restore(0);
         distance = 0;
         plan = null;
         state = EMPTY;
@@ -194,6 +207,8 @@ final class Station implements IndustrialModule {
         return cutMm>0 && occupied() && piece.length()>cutMm/1000.0+PlateShear.EPS;
     }
     private void shearLoad(Map<Pos,Double> torques) {
+        if (rotary!=null && occupied() && !ready() && rotary.powered())
+            torques.merge(rotary.knife,PlateShear.torque(piece),Double::sum);
         if (!ready() && needsCut()) torques.merge(lane.pos(),PlateShear.torque(piece),Double::sum);
     }
     void describeLoad(Map<Pos, Double> torques) {
@@ -207,7 +222,10 @@ final class Station implements IndustrialModule {
     Diagnosis diagnose(Map<Pos, Part> parts, DriveNetwork drive, Map<Pos,Double> loads) {
         var shafts = new java.util.ArrayList<Diagnosis.Shaft>();
         var missing = new java.util.ArrayList<Pos>();
-        if (nip == null) shafts.add(drive.inspect(lane.pos(),loads));
+        if (nip == null) {
+            shafts.add(drive.inspect(lane.pos(),loads));
+            if (rotary!=null && rotary.assembled) shafts.add(drive.inspect(rotary.knife,loads));
+        }
         else for (RollAssembly roll : java.util.List.of(nip.a(),nip.b())) {
             shafts.add(drive.inspect(roll.start(),loads));
             for (int end : new int[]{-1,roll.length()}) {
@@ -256,6 +274,20 @@ final class Station implements IndustrialModule {
     }
 
     void advance(DriveNetwork drive, double dt) {
+        if (rotary!=null) {
+            rotary.disengage();
+            if (!occupied() || ready()) return;
+            if (!rotary.running(direction)) {
+                state=!rotary.powered() || drive.speed(lane.pos())==0 || drive.speed(rotary.knife)==0
+                        ? STALLED : WRONG_DIRECTION;
+                return;
+            }
+            distance=rotary.advance(distance,direction,dt);
+            // Extremely slow feed: skip an empty stroke instead of manufacturing a unit.
+            if (rotary.atCut() && RotaryShear.cutAt(piece,distance)==0) distance+=rotary.resume();
+            state=rotary.atCut() ? OUTPUT_BLOCKED : distance>0 ? MOVING : WAITING;
+            return;
+        }
         if (!occupied() || ready() || state == CLOSED_GAP || state == NO_GRIP || state == UNSUPPORTED)
             return;
         double velocity;

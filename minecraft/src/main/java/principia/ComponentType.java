@@ -6,10 +6,11 @@ import java.util.Locale;
 import net.neoforged.neoforge.registries.DeferredBlock;
 
 enum ComponentType {
-    MOTOR, FRAME, BEARING, SHAFT, GEAR_20, GEAR_40, GEAR_60, FLYWHEEL, ROLL, BELT, MECHANICAL_SHEAR;
+    MOTOR, FRAME, BEARING, SHAFT, GEAR_20, GEAR_40, GEAR_60, FLYWHEEL, ROLL, BELT, MECHANICAL_SHEAR,
+    SHEAR_FEED, KNIFE_ROTOR, FINE_GEAR_30, FINE_GEAR_60;
     DeferredBlock<MachineBlock> block;
     String id() { return name().toLowerCase(Locale.ROOT); }
-    boolean horizontalFeed() { return this==BELT || this==MECHANICAL_SHEAR; }
+    boolean horizontalFeed() { return this==BELT || this==MECHANICAL_SHEAR || this==SHEAR_FEED; }
     boolean moving() { return this != FRAME && this != MOTOR && this != BEARING; }
     Part part(Axis axis, int setting) {
         return switch (this) {
@@ -20,6 +21,10 @@ enum ComponentType {
             case GEAR_20 -> Part.gear(axis, 20);
             case GEAR_40 -> Part.gear(axis, 40);
             case GEAR_60 -> Part.gear(axis, 60);
+            case FINE_GEAR_30 -> Part.fineGear(axis,30);
+            case FINE_GEAR_60 -> Part.fineGear(axis,60);
+            case SHEAR_FEED -> Part.shearFeed(axis==Axis.Y ? Axis.X : axis);
+            case KNIFE_ROTOR -> Part.knifeRotor(axis==Axis.Y ? Axis.X : axis);
             case FLYWHEEL -> Part.flywheel(axis, 1500);
             case MECHANICAL_SHEAR -> Part.shear(axis==Axis.Y ? Axis.X : axis);
             case BELT -> Part.belt(axis==Axis.Y ? Axis.X : axis,.25);

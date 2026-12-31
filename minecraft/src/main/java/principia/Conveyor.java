@@ -24,8 +24,18 @@ final class Conveyor {
         Steel steel=Steel.read(stack);
         int dir=sign(w,lane);
         int stop=w.cutLengthMm(lane);
+        if (w.partsView().get(lane.pos()).kind()==Kind.SHEAR_FEED) {
+            if (steel==null || steel.gauge()>Steel.MAX || w.rotaryShear(lane).pitchMm()==0) return false;
+        }
         return steel!=null && (stop==0 || PlateShear.accepts(steel.piece(),stop)) && dir!=0 && w.powered(lane.pos()) && w.batchDirection(lane)==0
                 && (simulate || w.feed(lane,dir,steel.piece()));
+    }
+    static String rotaryStatus(Workshop w,Lane lane) {
+        var r=w.rotaryShear(lane);
+        if (!r.assembled()) return "检查上刀轴、轴向和四端支撑";
+        if (!r.powered()) return "检查双轴动力和齿轮配对";
+        if (r.pitchMm()==0) return "检查旋向、停机或堵转";
+        return String.format(java.util.Locale.ROOT,"瞬时 %.1f mm/刀",r.pitchMm());
     }
     static void use(ServerLevel level,Workshop w,Pos p,Player player,ItemStack held) {
         Lane lane=lane(w,p);
@@ -37,7 +47,9 @@ final class Conveyor {
         for(int slot=0;slot<inv.getContainerSize();slot++) if (inv.getItem(slot)==held) {
             if (!accept(w,lane,held,false)) {
                 int stop=w.cutLengthMm(lane);
-                if (stop>0) MillTool.say(player,"剪板机需接动力、空仓、板厚 ≤ 20 mm 且长度 ≥ %d mm。空手右键取料。",stop);
+                if (w.partsView().get(p).kind()==Kind.SHEAR_FEED)
+                    MillTool.say(player,"旋剪需两轴反转、四端支撑、空仓且板厚 ≤ 20 mm。扳手检查，空手右键取料。");
+                else if (stop>0) MillTool.say(player,"剪板机需接动力、空仓、板厚 ≤ 20 mm 且长度 ≥ %d mm。空手右键取料。",stop);
                 else MillTool.say(player,"请检查带轮动力和带上工件。空手右键取料。");
                 return;
             }
