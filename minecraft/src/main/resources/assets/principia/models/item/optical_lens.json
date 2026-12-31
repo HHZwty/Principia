@@ -1,0 +1,22 @@
+{
+  "parent": "principia:block/optical_lens",
+  "display": {
+    "gui": {
+      "rotation": [
+        40,
+        35,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.66,
+        0.66,
+        0.66
+      ]
+    }
+  }
+}

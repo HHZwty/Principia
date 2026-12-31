@@ -26,7 +26,7 @@
 ./build.ps1 all      # 顺序执行测试、回放和基准
 ~~~
 
-光学引擎第一版是与机械内核并列的独立内核，见 [光学引擎第一版](docs/optics/FIRST-VERSION.md)，回归随 `./build.sh test` 一起运行。
+光学引擎第一版是与机械内核并列的独立内核，见 [光学引擎第一版](docs/optics/FIRST-VERSION.md)；8 种光学方块、扳手读数与存档接入见 [Minecraft 接入](docs/optics/MINECRAFT.md)。回归随 `./build.sh test` 一起运行。
 
 场景搭建见 [Scenes.java](src/test/java/industry/core/Scenes.java)，仿真入口见 [Workshop.java](src/main/java/industry/core/Workshop.java)。place/remove 只登记编辑，读取新结构前显式调用 commit() 或 tick()。只在 feedOne 返回 true 时扣料。用 pendingOutputs 查看出料，preview 预览，预留空间后 confirm 确认，或 reclaim 取回工件。旧回放的 drainOutputs 已限制为包内使用。
 

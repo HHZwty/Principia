@@ -2,7 +2,7 @@ package industry.optics;
 
 /**
  * 工艺头自身声明的用光能力。引擎只负责把光束功率和累积能量送进读取端，
- * 是否达到功率门槛、是否攒够剂量由这里的数据判定，不把“切割/雕刻”写进光路。
+ * 是否达到功率门槛、是否攒够剂量由这里的数据判定，与“切割/雕刻”等外部功能无关。
  */
 public record OpticalCapability(String name, double requiredPowerW, double requiredDoseJ) {
     public OpticalCapability {

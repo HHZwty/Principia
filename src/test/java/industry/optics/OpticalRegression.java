@@ -274,6 +274,73 @@ public final class OpticalRegression {
             conserved(w);
         });
 
+        run("lens-focus", () -> {
+            OpticalWorld focus = new OpticalWorld();
+            Pos source = p(0, 0, 0), lens = p(1, 0, 0), sink = p(2, 0, 0);
+            focus.place(source, OpticalPart.source(POS_X, Spectrum.of(0, 100, 0, 0), .05));
+            focus.place(lens, OpticalPart.lens(NEG_X, 1.0, Spectrum.ONE));
+            focus.place(sink, OpticalPart.absorber(1000));
+            focus.tick();
+            near(reading(focus, lens).incident().total(), 100);
+            near(reading(focus, lens).outgoing().total(), 100);
+            near(reading(focus, sink).spotRadiusM(), 0);
+            conserved(focus);
+
+            OpticalWorld past = new OpticalWorld();
+            past.place(source, OpticalPart.source(POS_X, Spectrum.of(0, 100, 0, 0), .05));
+            past.place(lens, OpticalPart.lens(NEG_X, 1.0, Spectrum.ONE));
+            past.place(p(3, 0, 0), OpticalPart.absorber(1000));
+            past.tick();
+            near(reading(past, p(3, 0, 0)).spotRadiusM(), .05);
+            conserved(past);
+
+            OpticalWorld lossy = new OpticalWorld();
+            lossy.place(source, OpticalPart.source(POS_X, Spectrum.of(0, 100, 0, 0), .05));
+            lossy.place(lens, OpticalPart.lens(NEG_X, 1.0, Spectrum.fill(.5)));
+            lossy.place(sink, OpticalPart.absorber(1000));
+            lossy.tick();
+            near(reading(lossy, sink).incident().total(), 50);
+            near(reading(lossy, lens).absorbed().total(), 50);
+            conserved(lossy);
+        });
+
+        run("save-restore", () -> {
+            try {
+                OpticalWorld w = new OpticalWorld(16, p(-4, -4, -4), p(8, 8, 8));
+                Pos source = p(0, 0, 0), mirror = p(2, 0, 0), lens = p(2, 1, 0), sink = p(2, 2, 0), sensor = p(1, 0, 0);
+                w.place(source, OpticalPart.source(POS_X, Spectrum.of(0, 80, 20, 0), .08));
+                w.place(sensor, OpticalPart.sensor(NEG_X, Spectrum.fill(.1), 2));
+                w.place(mirror, OpticalPart.mirror(NEG_X, POS_Y, .9));
+                w.place(lens, OpticalPart.lens(NEG_Y, 1.5, Spectrum.ONE));
+                w.place(sink, OpticalPart.absorber(500));
+                ticks(w, 3);
+                byte[] snapshot = w.snapshot();
+                OpticalWorld restored = OpticalWorld.restore(snapshot);
+                for (Pos pos : new Pos[]{source, sensor, mirror, lens, sink}) {
+                    check(reading(w, pos).equals(reading(restored, pos)), "restored reading at " + pos);
+                }
+                check(w.balance().equals(restored.balance()), "restored balance");
+                check(w.beams().size() == restored.beams().size(), "restored beams");
+                check(restored.maxRange() == 16, "restored range");
+                for (int i = 0; i < 4; i++) {
+                    w.tick();
+                    restored.tick();
+                    check(reading(w, sink).equals(reading(restored, sink)), "diverged after restore");
+                    check(reading(w, sensor).equals(reading(restored, sensor)), "sample diverged");
+                }
+                check(reading(restored, sink).storedJ() > 0, "restored heat not advancing");
+                boolean rejected = false;
+                try {
+                    OpticalWorld.restore(java.util.Arrays.copyOf(snapshot, snapshot.length - 1));
+                } catch (java.io.IOException expected) {
+                    rejected = true;
+                }
+                check(rejected, "corrupt snapshot accepted");
+            } catch (java.io.IOException failure) {
+                throw new AssertionError(failure);
+            }
+        });
+
         run("validation", () -> {
             boolean rejected = false;
             try {
@@ -303,6 +370,13 @@ public final class OpticalRegression {
                 rejected = true;
             }
             check(rejected, "zero-period sensor accepted");
+            rejected = false;
+            try {
+                OpticalPart.lens(NEG_X, 0, Spectrum.ONE);
+            } catch (IllegalArgumentException expected) {
+                rejected = true;
+            }
+            check(rejected, "non-positive lens focal accepted");
         });
 
         System.out.println(passed + " optical cases passed");
