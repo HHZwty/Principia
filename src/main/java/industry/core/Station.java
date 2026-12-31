@@ -8,6 +8,8 @@ import static industry.core.Workshop.State.*;
 final class Station implements IndustrialModule {
     private final Port.Material opening;
     private Route negative, positive;
+    private StripPath backward, forward;
+    private Bite bite; // shared reference, never a second inventory
 
     private record Route(Lane next, Station receiver, double widthM) {}
 
@@ -113,7 +115,7 @@ final class Station implements IndustrialModule {
 
     /** 仅模拟压下行程，最大开口由辊径决定，不改变主轴中心的方块坐标。 */
     boolean setGapM(double gap) {
-        if (occupied() || nip == null || !(gap >= 1e-6 && gap <= nip.gap())) return false;
+        if (occupied() || reserved() || nip == null || !(gap >= 1e-6 && gap <= nip.gap())) return false;
         workingGapM = gap;
         return true;
     }
@@ -125,12 +127,24 @@ final class Station implements IndustrialModule {
 
     void dispatch(Map<Pos,Part> parts, java.util.Set<Pos> claimed, Workshop.Transfer transfer,
                   java.util.function.BiConsumer<Lane,Workpiece> eject) {
+        // Commit after every station has moved: iteration order cannot give the second
+        // stand an extra step. Its already rolled length is the excess over the span.
+        if (bite!=null && bite.path.source==this && distance>=travel()) {
+            Station end=bite.path.end;
+            end.piece=plan.output();
+            end.plan=bite.downstream;
+            end.direction=direction;
+            end.distance=end.piece.length()-bite.path.spacing();
+            end.state=WAITING;
+            extract();
+            return;
+        }
         if (!ready() || rotary!=null && !rotary.running(direction)) return;
         Route route=route(direction);
         Station to=route.receiver();
         Pos dest=route.next().pos();
         if (piece.width()>route.widthM() || claimed.contains(dest)
-                || (to==null ? parts.containsKey(dest) : to.occupied())) return;
+                || (to==null ? parts.containsKey(dest) : to.occupied() || to.reserved())) return;
 
         // Nothing has been cut yet. Reserve both destinations before changing ownership.
         Workpiece head=piece, tail=null;
@@ -175,6 +189,7 @@ final class Station implements IndustrialModule {
     }
 
     private boolean accepts(Workpiece input) {
+        if (reserved()) return false;
         if (rotary!=null) return !occupied() && rotary.assembled && PlateShear.stock(input);
         return !occupied() && input.width()<=opening.widthM() && (cutMm==0 || PlateShear.accepts(input,cutMm));
     }
@@ -194,6 +209,8 @@ final class Station implements IndustrialModule {
     }
 
     Workpiece extract() {
+        if (reserved()) return null;
+        if (bite!=null) bite.release();
         Workpiece taken = piece;
         piece = null;
         if (rotary!=null) rotary.restore(0);
@@ -213,9 +230,10 @@ final class Station implements IndustrialModule {
     }
     void describeLoad(Map<Pos, Double> torques) {
         shearLoad(torques);
-        if (plan != null && plan.bites() && nip.a().supported() && nip.b().supported()) {
-            torques.merge(nip.a().start(), plan.torqueA(), Double::sum);
-            torques.merge(nip.b().start(), plan.torqueB(), Double::sum);
+        Deformation.Plan load=bite!=null && bite.path.end==this ? bite.downstream : plan;
+        if (load!=null && load.bites() && nip.a().supported() && nip.b().supported()) {
+            torques.merge(nip.a().start(), load.torqueA(), Double::sum);
+            torques.merge(nip.b().start(), load.torqueB(), Double::sum);
         }
     }
 
@@ -234,7 +252,12 @@ final class Station implements IndustrialModule {
             }
         }
         String action = switch (state) {
-            case EMPTY -> "工位空闲，可以送料";
+            case EMPTY -> reserved() ? "连续带材占用，请在上游轧机退料" : "工位空闲，可以送料";
+            case STRIP_WAIT -> "带头到达后架，检查输送带、后架自动送料、辊隙和占用";
+            case DUAL -> "双架咬入，取料请在上游操作";
+            case PILEUP -> "堆钢风险，调快后架或调慢前架";
+            case TENSION -> "拉紧风险，调慢后架或调快前架";
+            case STRIP_STOPPED -> "连轧暂停，检查两架及输送带的动力、负载和旋向";
             case WAITING -> "已接收工件，等待下一刻计算";
             case MOVING -> "工件正在通过";
             case UNSUPPORTED -> "在缺支撑坐标安装同轴轴承，并在轴承侧面放置机架";
@@ -259,7 +282,7 @@ final class Station implements IndustrialModule {
 
     /** 先汇总全厂负载，再统一求解驱动。即使静止也施加负载，避免欠扭矩反复启停。 */
     void load(Map<Pos, Double> torques) {
-        shearLoad(torques);
+        describeLoad(torques);
         if (!occupied() || ready() || nip == null) return;
         if (plan == null) {
             state = CLOSED_GAP;
@@ -267,13 +290,10 @@ final class Station implements IndustrialModule {
             state = NO_GRIP;
         } else if (plan.force() > 0 && (!nip.a().supported() || !nip.b().supported())) {
             state = UNSUPPORTED;
-        } else {
-            torques.merge(nip.a().start(), plan.torqueA(), Double::sum);
-            torques.merge(nip.b().start(), plan.torqueB(), Double::sum);
         }
     }
 
-    void advance(DriveNetwork drive, double dt) {
+    void advance(DriveNetwork drive, double dt, Workshop.Transfer transfer) {
         if (rotary!=null) {
             rotary.disengage();
             if (!occupied() || ready()) return;
@@ -290,26 +310,123 @@ final class Station implements IndustrialModule {
         }
         if (!occupied() || ready() || state == CLOSED_GAP || state == NO_GRIP || state == UNSUPPORTED)
             return;
-        double velocity;
-        if (nip == null) {
-            int sign = transport.axis() == Axis.X ? 1 : -1;
-            velocity = direction * sign * drive.speed(lane.pos()) * transport.radius();
-        } else {
-            double va = direction * nip.feedSign() * drive.speed(nip.a().start()) * nip.a().radius();
-            double vb = -direction * nip.feedSign() * drive.speed(nip.b().start()) * nip.b().radius();
-            // 以较慢一侧的线速度送料，速度差对应滑移。原型不模拟倒车退料。
-            velocity = Math.min(va, vb);
+        double velocity=velocity(drive,direction);
+        if (bite!=null) {
+            state=bite.status(drive);
+            if (state==DUAL) distance+=dt*Math.min(velocity,bite.path.end.velocity(drive,direction)/elongation());
+            return;
         }
         if (velocity <= 1e-9) {
             state = velocity < -1e-9 ? WRONG_DIRECTION : STALLED;
             return;
         }
         state = MOVING;
+        double before=distance;
         distance += velocity * dt;
+        StripPath path=path();
+        if (path!=null && distance*elongation()>=path.spacing()-1e-12) {
+            // Stop exactly at first contact; apply the extra load before any joint travel.
+            distance=Math.max(before,path.spacing()/elongation());
+            state=STRIP_WAIT;
+            if (path.admit(transfer)) state=bite.status(drive);
+            return;
+        }
         if (distance >= travel()) {
             if (plan != null) piece = plan.output();
             plan = null;
             state = OUTPUT_BLOCKED;
         }
+    }
+
+    private double velocity(DriveNetwork drive,int sign) {
+        if (nip==null) return sign*(transport.axis()==Axis.X ? 1 : -1)*drive.speed(lane.pos())*transport.radius();
+        double a=sign*nip.feedSign()*drive.speed(nip.a().start())*nip.a().radius();
+        double b=-sign*nip.feedSign()*drive.speed(nip.b().start())*nip.b().radius();
+        return Math.min(a,b);
+    }
+
+    // Only a straight, reciprocal run of ordinary conveyors can bridge these nips.
+    // Bind once per geometry edit. Short stock never walks the belt or allocates a bite.
+    private record StripPath(Station source, java.util.List<Station> belts, Station end) {
+        int spacing() { return belts.size()+1; }
+        static StripPath trace(Station source,int sign) {
+            Station s=source;
+            var belts=new java.util.ArrayList<Station>();
+            while (true) {
+                Station next=s.route(sign).receiver();
+                if (next==null || next.route(-sign).receiver()!=s || !s.lane.next(sign).equals(next.lane)) return null;
+                if (next.nip!=null) return belts.isEmpty() ? null : new StripPath(source,java.util.List.copyOf(belts),next);
+                if (next.transport.kind()!=Kind.BELT) return null;
+                belts.add(next);
+                s=next;
+            }
+        }
+
+        boolean admit(Workshop.Transfer transfer) {
+            Workpiece stock=source.plan.output();
+            if (stock.width()>1 || !end.accepts(stock) || end.workingGapM<=0 || end.workingGapM>=stock.thickness()
+                    || !end.nip.a().supported() || !end.nip.b().supported()) return false;
+            for (Station belt:belts) if (!belt.accepts(stock)) return false;
+            Deformation.Plan next=Deformation.plan(stock,end.workingGapM,end.nip.a().radius(),end.nip.b().radius(),
+                    end.nip.a().toothed(),end.nip.b().toothed());
+            if (!next.bites()) return false;
+            if (transfer!=null) {
+                // All reservations originate at the owner, not at an empty conveyor.
+                for (Station belt:belts)
+                    if (!transfer.allow(source.lane,belt.lane,belt.lane,source.direction,stock)) return false;
+                if (!transfer.allow(source.lane,end.lane,end.lane,source.direction,stock)) return false;
+            }
+            Bite shared=new Bite(this,next);
+            source.bite=end.bite=shared;
+            for (Station belt:belts) belt.bite=shared;
+            return true;
+        }
+    }
+
+    private record Bite(StripPath path, Deformation.Plan downstream) {
+        void release() {
+            path.source.bite=path.end.bite=null;
+            for (Station belt:path.belts) belt.bite=null;
+        }
+        Workshop.State status(DriveNetwork drive) {
+            int sign=path.source.direction;
+            for (Station belt:path.belts) if (belt.velocity(drive,sign)<=1e-9) return STRIP_STOPPED;
+            double a=path.source.velocity(drive,sign), b=path.end.velocity(drive,sign);
+            if (a<=1e-9 || b<=1e-9) return STRIP_STOPPED;
+            // Width is constant. Compare volume rates on the common intermediate section.
+            return flowState(b/(a*path.source.elongation()));
+        }
+    }
+
+    static Workshop.State flowState(double flow) {
+        return flow<.99-1e-12 ? PILEUP : flow>1.01+1e-12 ? TENSION : DUAL;
+    }
+
+    boolean reserved() { return bite!=null && bite.path.source!=this; }
+    private double elongation() { return piece.thickness()/plan.output().thickness(); }
+    private StripPath path() {
+        StripPath path=direction>0 ? forward : backward;
+        return path!=null && plan!=null && plan.bites() && plan.force()>0 && piece.particleSize()==0
+                && plan.output().length()>path.spacing()+1e-9 ? path : null;
+    }
+    boolean bindStrips() {
+        if (nip==null || nip.normal()!=Axis.Y) return true;
+        forward=StripPath.trace(this,1);
+        backward=StripPath.trace(this,-1);
+        return bite==null || reserved() || bite.path.equals(path());
+    }
+    void restoreStrip() {
+        if (state!=DUAL && state!=PILEUP && state!=TENSION && state!=STRIP_STOPPED) return;
+        StripPath path=path();
+        if (path==null || distance*elongation()<path.spacing()-1e-9 || !path.admit(null))
+            throw new IllegalArgumentException("Invalid strip reservation");
+    }
+    Workshop.StripReading strip(DriveNetwork drive) {
+        if (bite==null) return null;
+        StripPath path=bite.path;
+        Station source=path.source;
+        double a=source.velocity(drive,source.direction), b=path.end.velocity(drive,source.direction);
+        return new Workshop.StripReading(source.lane,path.end.lane,source.state,source.plan.output(),path.spacing(),
+                Math.max(0,source.distance*source.elongation()-path.spacing()),a>1e-9 ? b/a : 0,source.elongation());
     }
 }

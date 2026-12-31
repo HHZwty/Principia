@@ -27,7 +27,7 @@ final class Conveyor {
         if (w.partsView().get(lane.pos()).kind()==Kind.SHEAR_FEED) {
             if (steel==null || steel.gauge()>Steel.MAX || w.rotaryShear(lane).pitchMm()==0) return false;
         }
-        return steel!=null && (stop==0 || PlateShear.accepts(steel.piece(),stop)) && dir!=0 && w.powered(lane.pos()) && w.batchDirection(lane)==0
+        return steel!=null && (stop==0 || PlateShear.accepts(steel.piece(),stop)) && dir!=0 && w.powered(lane.pos()) && !w.reserved(lane) && w.batchDirection(lane)==0
                 && (simulate || w.feed(lane,dir,steel.piece()));
     }
     static String rotaryStatus(Workshop w,Lane lane) {
@@ -80,6 +80,11 @@ final class Conveyor {
     static int icon(Workshop w,Pos p) {
         Lane lane=lane(w,p);
         int dir=w.batchDirection(lane);
+        if (w.reserved(lane)) {
+            var strip=w.strip(lane).orElseThrow();
+            Steel steel=Steel.from(strip.section());
+            return w.batchDirection(strip.owner())*((steel==null ? 2 : steel.indicator())+32*4);
+        }
         if (dir==0) return 0;
         var reading=w.read(lane).orElseThrow();
         Steel steel=Steel.from(reading.piece().orElseThrow());

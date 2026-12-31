@@ -40,7 +40,25 @@ import java.util.TreeMap;
 public final class Workshop {
     public enum State {
         EMPTY, WAITING, MOVING, STALLED, WRONG_DIRECTION, NO_GRIP,
-        CLOSED_GAP, UNSUPPORTED, OUTPUT_BLOCKED
+        CLOSED_GAP, UNSUPPORTED, OUTPUT_BLOCKED,
+        STRIP_WAIT, DUAL, PILEUP, TENSION, STRIP_STOPPED
+    }
+
+    /** One owner; the intermediate section has passed the first nip, not the second.
+     * Ratios are downstream / upstream entrance speeds, not shaft RPM. */
+    public record StripReading(Lane owner, Lane downstream, State state, Workpiece section,
+                               double spacingM, double consumedM, double actualRatio, double targetRatio) {
+        public double inFlightM3() { return spacingM * section.width() * section.thickness(); }
+    }
+
+    public boolean reserved(Lane lane) {
+        Station s=stations.get(lane);
+        return s!=null && s.reserved();
+    }
+
+    public Optional<StripReading> strip(Lane lane) {
+        Station s=stations.get(lane);
+        return s==null ? Optional.empty() : Optional.ofNullable(s.strip(drive));
     }
 
     /** 载荷为加工所需的分离力（N），进度取 [0,1]。 */
@@ -184,6 +202,8 @@ public final class Workshop {
             if (!station.lane.equals(in.lane())) throw new IOException("Station mismatch");
             station.restore(in.station());
         }
+        // Reservations are derived from the single saved owner, after restoring all gaps.
+        for (Station station : w.stations.values()) station.restoreStrip();
         for (int i=in.count(); i>0; i--) {
             Lane lane = in.lane();
             Reason reason = Reason.valueOf(in.readUTF());
@@ -346,6 +366,10 @@ public final class Workshop {
                 if (mouths.containsKey(mouth)) mouths.put(mouth,null); else mouths.put(mouth,station);
             }
             for (Station station:stations.values()) station.bind(side,station.mouth(side,stations,parts),mouths);
+        }
+        for (Station station:stations.values()) {
+            if (!station.bindStrips())
+                outputs.add(new Output(station.lane,Reason.DISMANTLED,station.extract(),Optional.empty()));
         }
     }
 
@@ -527,7 +551,7 @@ public final class Workshop {
     public void tickInterlocked(Set<Lane> stopped, Set<Lane> reversed) {
         tickInterlocked(stopped,reversed,null);
     }
-    /** Called only for a ready batch with space. Null receiver denotes an external outlet. */
+    /** Checks each handoff or strip reservation before admission. Null receiver denotes an external outlet. */
     @FunctionalInterface public interface Transfer {
         boolean allow(Lane source,Lane outlet,Lane receiver,int direction,Workpiece piece);
     }
@@ -591,7 +615,7 @@ public final class Workshop {
     /** Static torque at the first shaft if the empty lane accepted this piece now. */
     public Optional<Diagnosis.Shaft> forecast(Lane lane, Workpiece input) {
         Station current = stations.get(lane);
-        if (current == null || current.nip == null || current.occupied()) return Optional.empty();
+        if (current == null || current.nip == null || current.occupied() || current.reserved()) return Optional.empty();
         Station trial = new Station(current.nip);
         if (!trial.setGapM(current.gapM()) || !trial.insert(input, current.nip.feedSign())) return Optional.empty();
         Map<Pos,Double> loads = new LinkedHashMap<>();
@@ -628,7 +652,7 @@ public final class Workshop {
         ticks++;
         for (int i = 0; i < instruments.size(); i++) instruments.get(i).update(ticks, drive);
         long solved = timing == null ? 0 : System.nanoTime();
-        for (Station station : stations.values()) station.advance(drive, DT);
+        for (Station station : stations.values()) station.advance(drive, DT, transfer);
         // 所有工位完成本刻运动后再交接，防止一刻内跨过多道工序。
         claimed.clear();
         for (Station station : stations.values()) {

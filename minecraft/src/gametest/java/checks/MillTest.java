@@ -1047,4 +1047,85 @@ public final class MillTest {
             h.succeed();
         });
     }
+
+    @GameTest(template="empty",templateNamespace="principia_test",timeoutTicks=520)
+    public static void continuousStrip(GameTestHelper h) {
+        var level=h.getLevel();
+        var p=h.makeMockServerPlayerInLevel();
+        p.setGameMode(GameType.CREATIVE);
+        String pass=System.getProperty("principia.test.restart", "");
+        var site=pass.isEmpty() ? h.absolutePos(new BlockPos(7,4,7)) :
+                new BlockPos(Integer.getInteger("principia.test.x",8)-32,52,Integer.getInteger("principia.test.z",8));
+        var cp=new ChunkPos(site);
+        var root=new BlockPos(Math.clamp(site.getX(),cp.getMinBlockX()+2,cp.getMaxBlockX()-4),
+                site.getY(),Math.clamp(site.getZ(),cp.getMinBlockZ()+1,cp.getMaxBlockZ()-5));
+        var owner=root.south(2);
+        var last=root.south(4);
+        var box=last.east(2);
+        p.setPos(root.getX()+.5,root.getY(),root.getZ()-3.5);
+        // Keep a separate ticket: the CVT fixture releases its own chunk at tick 115.
+        if (!pass.isEmpty()) {
+            level.setChunkForced(cp.x,cp.z,true);
+            level.getChunkAt(root);
+        }
+        if (!pass.equals("read")) {
+            h.assertTrue(level.isEmptyBlock(root),"Strip fixture occupied");
+            level.setBlockAndUpdate(root.below(2),Blocks.STONE.defaultBlockState());
+            use(p,root.below(2),"tandem_plan",true);
+            p.getInventory().clearContent();
+            h.assertTrue(level.getBlockState(box).is(net.minecraft.world.level.block.Block.byItem(item("cvt"))),"Missing strip drive");
+            h.runAtTickTime(12,()->{
+                use(p,root,"hot_billet",false);
+                h.assertTrue(p.getMainHandItem().isEmpty(),"Strip feed rejected");
+            });
+        }
+        h.runAtTickTime(194,()->{
+            level.getChunkAt(root);
+            String a=observe(h,level,owner,0,8), b=observe(h,level,last,0,8);
+            h.assertTrue(a.contains("堆钢风险") && a.contains("80%") && b.contains("1.000 → 1.500") && b.contains("堆钢风险"),"Missing strip feedback: "+a+b);
+            h.assertTrue(observe(h,level,last.north(),0,8).contains("连轧占用"),"Unreserved belt");
+            for (var q:new BlockPos[]{last,last.north()}) {
+                var cap=level.getCapability(net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK,q,q==last ? Direction.NORTH : Direction.UP);
+                var input=new ItemStack(item("hot_billet"));
+                h.assertTrue(cap!=null && !cap.insertItem(0,input,true).isEmpty() && !cap.insertItem(0,input,false).isEmpty(),"Reserved lane accepted billet");
+            }
+            p.setPos(box.getX()+.5,box.getY(),box.getZ()+2.5);
+            use(p,last,null,false);
+            h.assertTrue(!p.containerMenu.clickMenuButton(p,2) && !p.containerMenu.clickMenuButton(p,1200),"Reserved lane released or adjusted");
+            p.closeContainer();
+            if (!pass.isEmpty()) System.out.println("PRINCIPIA RESTART: strip at 80%, reserved belt and last stand "+pass);
+            if (pass.equals("write")) {
+                level.setChunkForced(cp.x,cp.z,false);
+                h.succeed();
+                return;
+            }
+            use(p,box,null,false);
+            adjust(p,p.containerMenu.containerId,0,1.8);
+        });
+        if (pass.equals("write")) return;
+        h.runAtTickTime(240,()->{
+            String s=observe(h,level,owner,0,8);
+            h.assertTrue(s.contains("拉紧风险"),"Missing overspeed hold "+s);
+            adjust(p,p.containerMenu.containerId,0,1.5);
+            p.setPos(root.getX()+.5,root.getY(),root.getZ()-3.5);
+        });
+        h.runAtTickTime(430,()->{
+            var results=level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                    new net.minecraft.world.phys.AABB(last.south()).inflate(3),e->e.isAlive() && e.getItem().is(item("workpiece")));
+            h.assertTrue(results.size()==1 && results.getFirst().getItem().getCount()==1,"Expected one whole plate: "+results+observe(h,level,owner,0,8));
+            var tag=results.getFirst().getItem().get(net.minecraft.core.component.DataComponents.CUSTOM_DATA).copyTag().getCompound("principia:workpiece");
+            h.assertTrue(tag.getInt("gauge")==80 && tag.getInt("units")==250000,"Strip volume changed: "+tag);
+            if (pass.equals("read")) {
+                results.getFirst().discard();
+                for (int x=-2;x<=4;x++) for (int y=-1;y<=2;y++) for (int z=-1;z<=5;z++) {
+                    var q=root.offset(x,y,z);
+                    if (BuiltInRegistries.BLOCK.getKey(level.getBlockState(q).getBlock()).getNamespace().equals("principia")) level.removeBlock(q,false);
+                }
+                level.removeBlock(root.below(2),false);
+                level.setChunkForced(cp.x,cp.z,false);
+            }
+            System.out.println("PRINCIPIA STRIP: 1.0 pileup, 1.8 tension, 1.5 recovery, one 8 x 3125 mm plate");
+            h.succeed();
+        });
+    }
 }

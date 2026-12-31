@@ -617,6 +617,7 @@ public final class Regression {
             check(Replay.trace(true).lines().skip(1).allMatch(s -> s.contains(",STALLED,")), "stall trace");
         });
         System.out.println(passed + " cases passed");
+        StripChecks.run();
         PortChecks.run();
         ProductChecks.run();
         LifecycleChecks.run();

@@ -208,6 +208,7 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
         else if (reading.state()==Workshop.State.WRONG_DIRECTION) status="逆向 · 请取回";
         else if (scrapBlocked) status="下方余料口受阻";
         else if (blocked) status="出口受阻";
+        else if (w.reserved(lane)) status="连轧占用 · 上游退料";
         else if (reading.piece().isEmpty()) status=shear || rotary?"空仓":"空带";
         else if (reading.state()==Workshop.State.STALLED) status="堵转 · 检查扭矩";
         else if (rotary && reading.state()==Workshop.State.WAITING) status="等待刀轴对位";
@@ -231,9 +232,14 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
         int sign=occupied || pending ? c.batchSign(nip) : c.sign(w,nip);
         var status=MillMenu.status(w,nip,c,reading,pending,d.missingSupports());
         rows.add(new Row(PATH.color,fmt("%s  /  辊隙 %.1f mm",MillTool.title(w,nip),d.gapM()*1000),fmt("%s %.1f mm",MillTool.title(w,nip).replace("轧机 · ","").replace("轧机控制台","辊隙"),d.gapM()*1000),4));
-        boolean fault=switch(status) { case IDLE,RUNNING,STOPPED,FINISH -> false; default -> true; };
+        boolean fault=switch(status) { case IDLE,RUNNING,STOPPED,FINISH,DUAL -> false; default -> true; };
         String progress=pending ? " · 成品待取" : occupied ? fmt(" · %.0f%%",Math.floor(reading.progress()*100)) : "";
         rows.add(new Row(fault?ALERT:PATH.color,status.label+progress,status.label+progress,fault?7:4));
+        w.strip(lane).ifPresent(s->{
+            String ratio=fmt("后/前架 %.3f → %.3f",s.actualRatio(),s.targetRatio());
+            rows.add(new Row(fault?ALERT:PATH.color,ratio+" · 线速比",ratio,6));
+            rows.add(new Row(PATH.color,fmt("架距 %.0f mm · 后架已咬入 %.1f mm",s.spacingM()*1000,s.consumedM()*1000),"",1));
+        });
         BlockPos support=null;
         if (!d.missingSupports().isEmpty()) {
             support=block(d.missingSupports().getFirst());

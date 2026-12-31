@@ -21,16 +21,19 @@ final class MillMenu extends AbstractContainerMenu {
     static final int[] STEPS={-50,-10,-1,1,10,50};
     static final int GAP=0, PROGRESS=1, RPM=2, STATUS=3, OCCUPIED=4, STOCK=5, GAUGE=6,
             DEMAND=7, CAPACITY=8, MODE=9, REV=10, AUTOMATIC=11, STILL=12, SHARED=13,
-            SUPPORT_X=14, SUPPORT_Y=15, SUPPORT_Z=16, FLOW=17, MISSING=18, UNITS_LO=19, UNITS_HI=20;
+            SUPPORT_X=14, SUPPORT_Y=15, SUPPORT_Z=16, FLOW=17, MISSING=18, UNITS_LO=19, UNITS_HI=20,
+            RESERVED=21, RATIO=22, TARGET=23;
     enum Status {
         IDLE("待机"), RUNNING("轧制中"), STALLED("堵转 · 检查过载"), BROKEN("支撑缺失"),
         DRIVE("传动中断"), BLOCKED("出口被挡"), WRONG("检查旋向"), NO_GRIP("无法咬入"),
-        STOPPED("停机"), EMERGENCY("急停锁定"), FINISH("收尾停机");
+        STOPPED("停机"), EMERGENCY("急停锁定"), FINISH("收尾停机"),
+        STRIP_WAIT("带头等待后架"), DUAL("双架咬入"), PILEUP("堆钢风险 · 后架慢"),
+        TENSION("拉紧风险 · 后架快"), STRIP_STOPPED("连轧暂停");
         final String label;
         Status(String label) { this.label=label; }
     }
     private Steel selection=Steel.BLANK;
-    private final SimpleContainerData data = new SimpleContainerData(21);
+    private final SimpleContainerData data = new SimpleContainerData(TARGET+1);
     private final BlockPos roll;
     private final Inventory inv;
     private final ServerLevel server;
@@ -76,21 +79,32 @@ final class MillMenu extends AbstractContainerMenu {
     private static int torque(double n) { return (int)Math.min(32767,Math.round(Math.abs(n)/100)); }
     static Status status(Workshop w,Nip nip,MillControl c,Workshop.Reading reading,boolean pending,java.util.List<industry.core.Pos> missing) {
         Status status;
+        var strip=w.strip(Lane.of(nip)).orElse(null);
         if (c.mode==MillControl.Mode.EMERGENCY) status=Status.EMERGENCY;
         else if (pending || reading.state()==Workshop.State.OUTPUT_BLOCKED) status=Status.BLOCKED;
         else if (!missing.isEmpty()) status=Status.BROKEN;
         else if (!w.powered(nip.a().start()) || !w.powered(nip.b().start())) status=Status.DRIVE;
         else if (c.mode==MillControl.Mode.STOP) status=Status.STOPPED;
         else if (c.sign(w,nip)==0) status=Status.WRONG;
+        else if (strip!=null) status=stripStatus(strip.state());
         else if (c.mode==MillControl.Mode.FINISH && reading.state()==Workshop.State.EMPTY) status=Status.FINISH;
         else status=switch (reading.state()) {
             case EMPTY -> Status.IDLE;
             case WAITING, MOVING -> c.mode==MillControl.Mode.FINISH ? Status.FINISH : Status.RUNNING;
+            case STRIP_WAIT -> Status.STRIP_WAIT;
             case STALLED -> Status.STALLED;
             case NO_GRIP, CLOSED_GAP -> Status.NO_GRIP;
             default -> Status.WRONG;
         };
         return status;
+    }
+    private static Status stripStatus(Workshop.State state) {
+        return switch(state) {
+            case PILEUP -> Status.PILEUP;
+            case TENSION -> Status.TENSION;
+            case DUAL -> Status.DUAL;
+            default -> Status.STRIP_STOPPED;
+        };
     }
     private void update(Workshop w) {
         Lane lane=Lane.of(original);
@@ -98,18 +112,25 @@ final class MillMenu extends AbstractContainerMenu {
         var diagnosis=w.diagnose(lane).orElseThrow();
         var reading=diagnosis.reading();
         var out=c.pending(w,original);
-        boolean busy=reading.piece().isPresent() || out!=null;
+        var strip=w.strip(lane).orElse(null);
+        boolean reserved=w.reserved(lane);
+        boolean busy=reserved || reading.piece().isPresent() || out!=null;
+        data.set(RESERVED,reserved ? 1 : 0);
+        data.set(RATIO,strip==null ? 0 : (int)Math.clamp(Math.round(strip.actualRatio()*1000),-32767,32767));
+        // The target is recoverable exactly from the two gauges, even for extreme foil ratios.
+        data.set(TARGET,strip==null ? 0 : Steel.gauge(w.read(strip.owner()).orElseThrow().piece().orElseThrow()));
         int gap=(int)Math.round(diagnosis.gapM()*10000);
         choose(false);
         boolean present=!stock(selection).isEmpty();
-        Steel shown=out!=null ? Steel.from(out.piece()) : busy ? Steel.from(reading.piece().orElseThrow()) : selection;
+        Steel shown=reserved ? Steel.from(strip.section()) : out!=null ? Steel.from(out.piece()) : busy ? Steel.from(reading.piece().orElseThrow()) : selection;
         var shaft=diagnosis.shafts().getFirst();
         if (!busy) shaft=w.forecast(lane,selection.piece()).orElse(shaft);
         Status status=status(w,original,c,reading,out!=null,diagnosis.missingSupports());
         data.set(GAP,gap); data.set(GAUGE,shown==null ? 0 : shown.gauge());
         data.set(UNITS_LO,shown==null ? 0 : shown.units()&32767);
         data.set(UNITS_HI,shown==null ? 0 : shown.units()>>>15);
-        data.set(PROGRESS,out!=null ? 100 : (int)Math.floor(reading.progress()*100));
+        double progress=reserved ? strip.consumedM()/strip.section().length() : reading.progress();
+        data.set(PROGRESS,out!=null ? 100 : (int)Math.floor(progress*100));
         data.set(RPM,(int)Math.min(32767,Math.round(Math.abs(w.speed(pos(roll)))*30/Math.PI)));
         data.set(STATUS,status.ordinal()); data.set(OCCUPIED,busy ? 1 : 0);
         data.set(STOCK,present ? selection.gauge() : 0);
@@ -142,13 +163,13 @@ final class MillMenu extends AbstractContainerMenu {
         Lane lane=Lane.of(original);
         var factory=of(server);
         var c=factory.control(original);
-        boolean busy=w.read(lane).orElseThrow().piece().isPresent() || c.pending(w,original)!=null;
+        boolean busy=w.reserved(lane) || w.read(lane).orElseThrow().piece().isPresent() || c.pending(w,original)!=null;
         if (id==THIN || id==NORMAL || (id>=STEP && id<STEP+STEPS.length) || (id>=SET+Steel.MIN && id<=SET+Steel.MAX)) {
             int current=(int)Math.round(w.gapM(lane).orElseThrow()*10000);
             int g=id==THIN ? 100 : id==NORMAL ? 200 : id>=SET ? id-SET : current+STEPS[id-STEP];
             if (busy || g<Steel.MIN || g>Steel.MAX || !w.setGapM(lane,g/10000.0)) return false;
         } else switch (id) {
-            case TAKE -> MillOutput.take(server,w,original,player);
+            case TAKE -> { if (w.reserved(lane)) return false; MillOutput.take(server,w,original,player); }
             case FEED -> {
                 ItemStack stack=stock(selection);
                 if (stack.isEmpty() || !MillTool.feed(server,player,w,original,stack)) return false;

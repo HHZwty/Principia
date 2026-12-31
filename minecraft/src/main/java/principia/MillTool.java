@@ -40,6 +40,7 @@ final class MillTool extends Item {
         if (mode==Mode.TANDEM_PLAN) {
             lines.add(Component.literal("右键平地 · 6 × 7 × 4 · 北进南出 · 自动接料"));
             lines.add(Component.literal("单动力源 · 25 → 20 → 15 → 10 mm · 整件交接").withStyle(net.minecraft.ChatFormatting.AQUA));
+            lines.add(Component.literal("潜行右键 · 7 × 7 × 4 · 连轧试车 · 末架调到 3/2").withStyle(net.minecraft.ChatFormatting.GOLD));
             return;
         }
         if (mode==Mode.ROTARY_PLAN) {
@@ -89,8 +90,8 @@ final class MillTool extends Item {
             if (ctx.getClickedFace()==Direction.UP) cvtBench(level,p.above(),player);
             else say(player,"请右键平地的上表面，东西方向预留三格。");
         } else if (mode==Mode.TANDEM_PLAN) {
-            if (ctx.getClickedFace()==Direction.UP) TandemPlan.build(level,p.above(),player);
-            else say(player,"请右键平地的上表面，预留 6 × 7 × 4 格空气。");
+            if (ctx.getClickedFace()==Direction.UP) TandemPlan.build(level,p.above(),player,player.isShiftKeyDown());
+            else say(player,"请右键平地的上表面，预留 %d × 7 × 4 格空气。",player.isShiftKeyDown()?7:6);
         } else if (plan) {
             if (ctx.getClickedFace() == Direction.UP) build(level,p.above(),player,mode==Mode.ROTARY_PLAN);
             else say(player,"请右键平地的上表面，预留 5 × 3 × 2 格空气。");
@@ -259,6 +260,8 @@ final class MillTool extends Item {
         else say(player,"%s  ·  入口 %s  ·  出口 %s",title(w,n),
                 block(w.port(lane,-sign).pos()).toShortString(),block(w.port(lane,sign).pos()).toShortString());
         say(player,"辊隙 %.1f mm  ·  进度 %.0f%%  |  %s",1000*d.gapM(),100*d.reading().progress(),d.action());
+        w.strip(lane).ifPresent(s -> say(player,"连轧 · 后/前架线速比 %.4f → %.4f · 后架已咬入 %.1f mm · 在上游 %s 取回",
+                s.actualRatio(),s.targetRatio(),1000*s.consumedM(),block(s.owner().pos()).toShortString()));
         if (!d.missingSupports().isEmpty()) say(player,"缺少支撑：%s",d.missingSupports().stream().map(q -> block(q).toShortString()).toList());
         if (d.reading().state() == Workshop.State.STALLED) {
             var a = d.shafts().getFirst();

@@ -92,7 +92,7 @@ final class FactoryData extends SavedData {
                 if (peer==MillControl.Mode.EMERGENCY) mode=peer;
                 if (peer==MillControl.Mode.STOP && mode!=MillControl.Mode.EMERGENCY) mode=peer;
                 var state=w.read(Lane.of(other)).orElseThrow().state();
-                working |= state!=Workshop.State.EMPTY && state!=Workshop.State.OUTPUT_BLOCKED;
+                working |= w.reserved(Lane.of(other)) || state!=Workshop.State.EMPTY && state!=Workshop.State.OUTPUT_BLOCKED;
             }
             if (mode==MillControl.Mode.FINISH && !working) mode=MillControl.Mode.STOP;
             command(w,nip,mode);
@@ -107,7 +107,9 @@ final class FactoryData extends SavedData {
         Nip n=w.nipAt(to);
         if (n==null) return canReceive(to.pos()) && w.speed(to.pos())!=0 && Conveyor.sign(w,to)==sign;
         var c=control(n);
-        if (!c.auto || !c.ready(w,n) || c.sign(w,n)!=sign || Steel.from(piece)==null
+        // FINISH refuses new pieces, not the leading edge of a piece already in this train.
+        boolean continuation=w.nipAt(from)!=null && !out.equals(w.port(from,sign)) && w.sameTrain(w.nipAt(from),n);
+        if (!c.auto || !c.ready(w,n,continuation) || c.sign(w,n)!=sign || Steel.from(piece)==null
                 || Steel.gauge(piece)<=Math.round(w.gapM(to).orElseThrow()*10000)) return false;
         c.receiving(sign);
         return true;

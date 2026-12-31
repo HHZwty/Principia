@@ -55,6 +55,10 @@ final class MillOutput {
         take(level,w,Lane.of(nip),nip,player);
     }
     static void take(ServerLevel level, Workshop w, Lane lane, Nip nip, Player player) {
+        if (w.reserved(lane)) {
+            MillTool.say(player,"同一张带材，请在上游轧机 %s 取回。",block(w.strip(lane).orElseThrow().owner().pos()).toShortString());
+            return;
+        }
         var piece = w.read(lane).orElseThrow().piece();
         var out = nip==null ? null : of(level).control(nip).pending(w,nip);
         if (piece.isEmpty() && out == null) { MillTool.say(player,"工位是空的，成品会从出口自动掉出。"); return; }

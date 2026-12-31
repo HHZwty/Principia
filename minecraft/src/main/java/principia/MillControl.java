@@ -29,9 +29,13 @@ final class MillControl {
         return true;
     }
     boolean ready(Workshop w, Nip n) {
-        return mode==Mode.RUN && n.a().supported() && n.b().supported()
-                && sign(w,n)!=0
-                && w.read(Lane.of(n)).orElseThrow().piece().isEmpty() && pending(w,n)==null;
+        return ready(w,n,false);
+    }
+    boolean ready(Workshop w, Nip n,boolean finishingStrip) {
+        Lane lane=Lane.of(n);
+        return (mode==Mode.RUN || finishingStrip && mode==Mode.FINISH) && !w.reserved(lane)
+                && n.a().supported() && n.b().supported() && sign(w,n)!=0
+                && w.read(lane).orElseThrow().piece().isEmpty() && pending(w,n)==null;
     }
     Workshop.Output pending(Workshop w, Nip nip) {
         Lane exit=exit(nip);

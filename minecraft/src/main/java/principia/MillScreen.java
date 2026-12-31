@@ -97,7 +97,7 @@ public final class MillScreen extends AbstractContainerScreen<MillMenu> {
         apply.active=!busy && entered()>=Steel.MIN && entered()<=Steel.MAX && entered()!=gap;
         for (int i=0;i<steps.length;i++) steps[i].active=!busy && gap+STEPS[i]>=Steel.MIN && gap+STEPS[i]<=Steel.MAX;
         next.active=!busy && menu.value(STOCK)>0;
-        take.active=busy;
+        take.active=busy && menu.value(RESERVED)==0;
         feed.active=!busy && menu.status()==Status.IDLE && menu.value(STOCK)>gap;
         start.active=menu.mode()==MillControl.Mode.STOP || menu.mode()==FINISH;
         stop.active=menu.mode()==RUN;
@@ -116,6 +116,11 @@ public final class MillScreen extends AbstractContainerScreen<MillMenu> {
                     menu.value(DEMAND)==0 ? "压下量过大，建议分道次轧制" :
                     menu.value(DEMAND)>=menu.value(CAPACITY) ? "预计堵转 · 提高扭矩或分道次轧制" :
                     menu.value(SHARED)!=0 ? "共轴各道一起启停 · 辊隙和自动送料各自设置" : "换料可轮选背包中的钢坯和钢板 · 空机停稳后可换向";
+            case STRIP_WAIT -> "检查后架自动送料、空位、辊隙及输送带动力";
+            case DUAL -> "同一张带材 · 只可在上游轧机取回";
+            case PILEUP -> "调快后架或调慢前架 · 匹配后自动续轧";
+            case TENSION -> "调慢后架或调快前架 · 匹配后自动续轧";
+            case STRIP_STOPPED -> "检查两架和输送带的动力、负载及旋向";
             case RUNNING -> "有料锁定辊隙 · 取回会取消本次加工";
             case FINISH -> "停止接收新工件，等同轴各道完成后停机";
             case STALLED -> "扳手潜行右键动力源换档，或取回后分道次轧制";
@@ -153,7 +158,7 @@ public final class MillScreen extends AbstractContainerScreen<MillMenu> {
         text(g,rpm,288-font.width(rpm),8,WHITE,70);
         text(g,"辊隙",13,34,BRASS,41); text(g,"mm",105,34,DIM,18);
         Status status=menu.status();
-        text(g,status.label,19,79,status==Status.IDLE || status==Status.RUNNING ? TEAL : BRASS,133);
+        text(g,status.label,19,79,status==Status.IDLE || status==Status.RUNNING || status==Status.DUAL ? TEAL : BRASS,133);
         text(g,"设定 "+Steel.mm(gap)+" mm",157,79,WHITE,90);
         String pct=menu.value(PROGRESS)+"%"; text(g,pct,281-font.width(pct),79,TEAL,35);
         int need=menu.value(DEMAND), max=menu.value(CAPACITY);
@@ -163,11 +168,16 @@ public final class MillScreen extends AbstractContainerScreen<MillMenu> {
         if (gauge>0 && gap>0 && units>0 && units<=Steel.FULL && (gauge!=Steel.BILLET || units==Steel.FULL)) {
             Steel input=new Steel(gauge,units);
             boolean done=status==Status.BLOCKED || menu.value(PROGRESS)==100;
-            String name=done?"成品":menu.value(OCCUPIED)!=0?"在机":menu.value(STOCK)==0?"示例":"选料";
+            String name=menu.value(RESERVED)!=0?"带头":done?"成品":menu.value(OCCUPIED)!=0?"在机":menu.value(STOCK)==0?"示例":"选料";
             text(g,name+"  "+input.dimensions()+"  ·  "+input.massText(),19,123,WHITE,262);
             Steel output=done || gap>=gauge ? input : new Steel(gap,units);
             String result=done ? "已完成  "+output.label()+" ×1 · 可取回" : gap>=gauge ? "不能轧制 · 辊隙须小于来料厚度" :
                     "预计  "+output.label()+" ×1  ·  "+Steel.mm(gap)+" × "+output.lengthText()+" mm";
+            if (menu.value(TARGET)>0) {
+                double target=menu.value(TARGET)/(double)(menu.value(RESERVED)!=0 ? gauge : gap);
+                String actual=Math.abs(menu.value(RATIO))==32767 ? "超量程" : String.format(Locale.ROOT,"%.3f",menu.value(RATIO)/1000.);
+                result=String.format(Locale.ROOT,"后/前架线速比  %s  →  %.3f  ·  ±1%%",actual,target);
+            }
             text(g,result,19,140,TEAL,262);
         }
         text(g,hint(),12,214,BRASS,277);
