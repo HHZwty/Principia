@@ -231,5 +231,6 @@ public final class Regression {
         });
         System.out.println(passed + " cases passed");
         PortChecks.run();
+        ProductChecks.run();
     }
 }

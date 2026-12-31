@@ -11,12 +11,41 @@ import static industry.core.ProductCatalog.Property.*;
 
 /**
  * 出料验收。物品身份只取决于当前实测值，可对同一份工件反复测量。
- * 规则按列表顺序优先匹配，建议窄规格在前。一个 ID 对应一件实物或一批散料，
- * 接入游戏时需把 Workpiece 一起写入物品数据，不能用标准尺寸重建实物。
+ * 规则按列表顺序优先匹配。工厂内部保留实测尺寸，只有出厂时才按标准质量分件。
  */
-public record ProductCatalog(List<Spec> rules) {
+public record ProductCatalog(List<Spec> rules, Map<String, Standard> standards) {
+    public ProductCatalog(List<Spec> rules) {
+        this(rules, Map.of());
+    }
+
     public ProductCatalog {
         rules = List.copyOf(rules);
+        standards = Map.copyOf(standards);
+        for (Spec rule : rules) {
+            Standard unit = standards.get(rule.itemId());
+            if (unit != null && unit.material() != rule.material())
+                throw new IllegalArgumentException("material mismatch: " + rule.itemId());
+        }
+    }
+
+    /** 标准件只存 ID 和数量。重新进料时按件还原，禁止把一叠当成一件超长板。 */
+    public record Standard(Material material, long unitMg, double widthM, double thicknessM) {
+        public Standard {
+            Objects.requireNonNull(material);
+            if (unitMg <= 0 || !(widthM > 0 && thicknessM > 0 && Double.isFinite(widthM*thicknessM)))
+                throw new IllegalArgumentException("invalid product dimensions or mass");
+            if (make(material, unitMg, widthM, thicknessM).massMg() != unitMg)
+                throw new IllegalArgumentException("inexact standard mass");
+        }
+
+        private static Workpiece make(Material material, long mg, double width, double thickness) {
+            double length = (mg / 1_000_000.0) / (material.density * width * thickness);
+            return new Workpiece(material, width, thickness, length, 20);
+        }
+
+        public Workpiece one() {
+            return make(material, unitMg, widthM, thicknessM);
+        }
     }
 
     public enum Property {
@@ -39,14 +68,20 @@ public record ProductCatalog(List<Spec> rules) {
         }
     }
 
-    /** 闭区间。可用无穷端点表示单边公差。 */
-    public record Range(double min, double max) {
+    /** 默认闭区间。连续的厚度等级使用左闭右开区间，边界值归入较厚的一档。 */
+    public record Range(double min, double max, boolean includeMax) {
+        public Range(double min, double max) {
+            this(min,max,true);
+        }
+
         public Range {
-            if (!(min <= max) || min == Double.POSITIVE_INFINITY || max == Double.NEGATIVE_INFINITY)
+            if (!(min <= max) || (!includeMax && min == max)
+                    || min == Double.POSITIVE_INFINITY || max == Double.NEGATIVE_INFINITY)
                 throw new IllegalArgumentException("无效的验收区间");
         }
 
         public boolean contains(double value) {
+            if (!includeMax) return Double.isFinite(value) && value >= min && value < max;
             // 仅补偿浮点计算的末位误差，制造公差由规格本身给出。
             double epsilon = 16 * Math.ulp(value);
             return Double.isFinite(value) && value >= min - epsilon && value <= max + epsilon;
@@ -80,6 +115,11 @@ public record ProductCatalog(List<Spec> rules) {
     /** 示例规格，尺寸以米填写。可在装配 Workshop 时整体替换。 */
     public static ProductCatalog defaults() {
         return new ProductCatalog(List.of(
+                iron("thick_iron_plate", .010, .030),
+                iron("iron_plate", .003, .010),
+                iron("thin_iron_plate", .0005, .003),
+                iron("iron_foil", .00005, .0005),
+                iron("ultrathin_iron_foil", 0, .00005),
                 new Spec("industry:steel_plate_20mm", Material.STEEL, Map.of(
                         THICKNESS_M, new Range(0.0195, 0.0205),
                         WIDTH_M, new Range(0.099, 0.101),
@@ -94,6 +134,22 @@ public record ProductCatalog(List<Spec> rules) {
                         PARTICLE_SIZE_M, new Range(0, 0.005))),
                 new Spec("industry:crushed_ore", Material.ORE, Map.of(
                         PARTICLE_SIZE_M, new Range(0.005, 0.025)))
+        ), Map.of(
+                "minecraft:iron_ingot", new Standard(Material.IRON, 1_000_000, .04, .031),
+                "principia:thick_iron_plate", new Standard(Material.IRON, 1_000_000, .04, .015),
+                "principia:iron_plate", new Standard(Material.IRON, 500_000, .04, .005),
+                "principia:thin_iron_plate", new Standard(Material.IRON, 250_000, .04, .002),
+                "principia:iron_foil", new Standard(Material.IRON, 50_000, .04, .00025),
+                "principia:ultrathin_iron_foil", new Standard(Material.IRON, 10_000, .04, .000025),
+                "industry:steel_plate_20mm", new Standard(Material.STEEL, 19_625_000, .1, .02),
+                "industry:steel_plate_10mm", new Standard(Material.STEEL, 19_625_000, .1, .01),
+                "industry:fine_ore", new Standard(Material.ORE, 1_000_000, .1, .003),
+                "industry:crushed_ore", new Standard(Material.ORE, 1_000_000, .1, .015)
         ));
+    }
+
+    private static Spec iron(String name, double min, double max) {
+        return new Spec("principia:" + name, Material.IRON,
+                Map.of(THICKNESS_M, new Range(min, max, false)));
     }
 }

@@ -54,6 +54,19 @@ public final class Workshop {
     private final TreeMap<Pos, Part> parts = new TreeMap<>();
     private final Map<Pos, Double> torques = new HashMap<>();
     private final List<Output> outputs = new ArrayList<>();
+    private final Map<Bin, Long> residues = new HashMap<>();
+    private record Bin(Lane outlet, String itemId) {}
+
+    /** 与游戏物品栈对接时只传 ID 和数量。这里是整批数量，拆栈由库存端负责。 */
+    public record Products(String itemId, long count) {
+        public Products {
+            Objects.requireNonNull(itemId);
+            if (count < 1) throw new IllegalArgumentException("empty product batch");
+        }
+    }
+
+    /** 出料凭据。没有完整成品时仅结转余量。 */
+    public record Receipt(Optional<Products> products, long residueMg) {}
     private final Set<Pos> replaced = new HashSet<>();
     private Map<Lane, Station> stations = new LinkedHashMap<>();
     private List<Nip> nips = List.of();
@@ -169,6 +182,58 @@ public final class Workshop {
         return station != null && station.insert(Objects.requireNonNull(piece), direction);
     }
 
+    /** 每次只尝试送入一件。返回 true 后由调用者扣除一件库存。 */
+    public boolean feedOne(Lane lane, int direction, String itemId) {
+        ProductCatalog.Standard unit = catalog.standards().get(itemId);
+        return unit != null && feed(lane, direction, unit.one());
+    }
+
+    /** 只查看待交接批次，保留所有权。取用前需核对同一个 Output 实例。 */
+    public List<Output> pendingOutputs() {
+        rebuild();
+        return List.copyOf(outputs);
+    }
+
+    public long residueMg(Lane outlet, String itemId) {
+        return residues.getOrDefault(new Bin(outlet, itemId), 0L);
+    }
+
+    private int indexOfPending(Output expected) {
+        for (int i = 0; i < outputs.size(); i++)
+            if (outputs.get(i) == expected) return i;
+        return -1;
+    }
+
+    /** 单独取回未达标工件、拆机退料或选择继续加工的原件。 */
+    public Optional<Workpiece> reclaim(Output expected) {
+        int i = indexOfPending(expected);
+        return i < 0 ? Optional.empty() : Optional.of(outputs.remove(i).piece());
+    }
+
+    /**
+     * 调用者先为指定 ID 预留 capacity 件空间。整批接收或保留原件，旧凭据不能重复领取。
+     * 相同出口的同一规格共享余量。零件数表示只结转余量，不创建空堆叠。
+     */
+    public Optional<Receipt> collect(Output expected, long capacity) {
+        if (capacity < 0) throw new IllegalArgumentException("negative capacity");
+        int i = indexOfPending(expected);
+        if (i < 0 || expected.reason() != Reason.EXIT || expected.itemId().isEmpty())
+            return Optional.empty();
+        String id = expected.itemId().orElseThrow();
+        ProductCatalog.Standard unit = catalog.standards().get(id);
+        if (unit == null) return Optional.empty();
+        Bin bin = new Bin(expected.location(), id);
+        long total = Math.addExact(expected.piece().massMg(), residues.getOrDefault(bin, 0L));
+        long count = total / unit.unitMg();
+        if (count > capacity) return Optional.empty();
+        long left = total % unit.unitMg();
+        Optional<Products> batch = count == 0 ? Optional.empty() : Optional.of(new Products(id, count));
+        if (left == 0) residues.remove(bin);
+        else residues.put(bin, left);
+        outputs.remove(i);
+        return Optional.of(new Receipt(batch, left));
+    }
+
     /** 手动退料，未完成时退还整批原料。 */
     public Optional<Workpiece> extract(Lane lane) {
         rebuild();
@@ -212,7 +277,7 @@ public final class Workshop {
         }
     }
 
-    /** 一次性取走所有出料和拆机退料。 */
+    /** 旧版仿真与回放使用，整批取走连续工件，不经过标准化。游戏库存请使用 collect。 */
     public List<Output> drainOutputs() {
         rebuild();
         List<Output> result = List.copyOf(outputs);

@@ -9,6 +9,7 @@ import java.util.Objects;
 public record Workpiece(Material material, double width, double thickness,
                         double length, double temperatureC) {
     public enum Material {
+        IRON(7870, false),
         STEEL(7850, false),
         ORE(2600, true);
 
@@ -46,6 +47,14 @@ public record Workpiece(Material material, double width, double thickness,
 
     public double mass() {
         return width * thickness * length * density();
+    }
+
+    /** 仅在标准物品交接边界量化，工厂内部仍使用连续尺寸。 */
+    public long massMg() {
+        double mg = mass() * 1_000_000;
+        if (mg < 1 - 1e-10 || mg > (1L << 50))
+            throw new IllegalArgumentException("mass outside supported item range");
+        return Math.round(mg);
     }
 
     public double particleSize() {
