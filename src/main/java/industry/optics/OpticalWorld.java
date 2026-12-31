@@ -1,0 +1,519 @@
+package industry.optics;
+
+import industry.core.Pos;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeMap;
+
+/**
+ * 光学引擎第一版：格点构件、静态端口、只在结构变化时编译的光路、逐频段稳态求解。
+ *
+ * <p>引擎只结算“哪个端口收到多少光、去了哪里”，不决定切割或雕刻规则。
+ * 构件通过 {@link OpticalPart} 声明输入面、输出面、散射系数和自身能力；
+ * 光源档位、吸收热量、工艺剂量与传感器采样保持值保存在本对象的运行时状态中。
+ */
+public final class OpticalWorld {
+    public static final double DT = 1.0 / 20;
+    public static final double AMBIENT_C = 20.0;
+    public static final int DEFAULT_RANGE = 64;
+    private static final double EPS = 1e-12;
+
+    public enum State { OFF, DARK, LIT, BELOW_CAPABILITY, UNSTABLE }
+
+    public record SensorSample(long tick, Spectrum measured) {}
+
+    /** 单个构件的只读读数。absorbed 已包含传感器耦合、滤光/分光损耗和吸收体热量。 */
+    public record Reading(State state, Spectrum incident, Spectrum outgoing, Spectrum absorbed,
+                          double storedJ, boolean ready, Optional<SensorSample> sample) {}
+
+    /** 整场每刻能量账，逐频段满足 emitted = absorbed + blocked + escaped + unstable。 */
+    public record Balance(Spectrum emitted, Spectrum absorbed, Spectrum blocked,
+                          Spectrum escaped, Spectrum unstable) {
+        public boolean conserved(double tolerance) {
+            return emitted.closeTo(absorbed.plus(blocked).plus(escaped).plus(unstable), tolerance);
+        }
+    }
+
+    public enum Outcome { TRANSMITTED, BLOCKED, ESCAPED }
+
+    /** 一条从源出射面或中间元件出射面出发的传播段，供观测、诊断和后续渲染使用。 */
+    public record Beam(Pos from, Facing direction, Optional<Pos> hit, int distance,
+                       Spectrum flux, Outcome outcome) {}
+
+    private record OutKey(Pos pos, Facing face) {}
+    private record InKey(Pos pos, Facing face) {}
+    private record Edge(int to, int from, Spectrum factor) {}
+
+    private static final class Node {
+        final Pos pos;
+        final Facing face;
+        final OpticalPart part;
+        Pos target;
+        Facing targetFace;
+        boolean accepted;
+        int distance;
+
+        Node(Pos pos, Facing face, OpticalPart part) {
+            this.pos = pos;
+            this.face = face;
+            this.part = part;
+        }
+    }
+
+    private static final class PartState {
+        double level = 1;
+        double heatJ;
+        double doseJ;
+        SensorSample sample;
+    }
+
+    private final int maxRange;
+    private final TreeMap<Pos, OpticalPart> parts = new TreeMap<>();
+    private Map<Pos, OpticalPart> edits = new LinkedHashMap<>();
+    private final Map<Pos, PartState> states = new HashMap<>();
+    private List<Node> nodes = List.of();
+    private List<Edge> edges = List.of();
+    private Map<Pos, Spectrum> incident = Map.of();
+    private Map<Pos, Spectrum> outgoing = Map.of();
+    private Map<Pos, Spectrum> absorbed = Map.of();
+    private Map<Pos, Spectrum> measured = Map.of();
+    private Set<Pos> unstable = Set.of();
+    private List<Beam> beams = List.of();
+    private Balance balance = new Balance(Spectrum.ZERO, Spectrum.ZERO,
+            Spectrum.ZERO, Spectrum.ZERO, Spectrum.ZERO);
+    private boolean dirty = true;
+    private long ticks;
+
+    public OpticalWorld() {
+        this(DEFAULT_RANGE);
+    }
+
+    public OpticalWorld(int maxRange) {
+        if (maxRange < 1) throw new IllegalArgumentException("扫描距离须为正");
+        this.maxRange = maxRange;
+    }
+
+    public int maxRange() {
+        return maxRange;
+    }
+
+    public long ticks() {
+        return ticks;
+    }
+
+    public void place(Pos pos, OpticalPart part) {
+        edits.put(Objects.requireNonNull(pos), Objects.requireNonNull(part));
+    }
+
+    public void remove(Pos pos) {
+        edits.put(Objects.requireNonNull(pos), null);
+    }
+
+    /** 已提交构件的只读视图；遍历期间不要提交编辑。 */
+    public Map<Pos, OpticalPart> partsView() {
+        return Collections.unmodifiableMap(parts);
+    }
+
+    public Optional<OpticalPart> part(Pos pos) {
+        return Optional.ofNullable(parts.get(pos));
+    }
+
+    /** 同一批编辑中同坐标最后一次生效；结构真正变化时才重编译光路。 */
+    public void commit() {
+        if (edits.isEmpty()) return;
+        boolean changed = false;
+        for (Map.Entry<Pos, OpticalPart> entry : edits.entrySet()) {
+            Pos pos = entry.getKey();
+            OpticalPart next = entry.getValue();
+            OpticalPart old = next == null ? parts.remove(pos) : parts.put(pos, next);
+            if (Objects.equals(old, next)) continue;
+            changed = true;
+            if (next == null) states.remove(pos);
+            else if (!next.equals(old) || !states.containsKey(pos)) states.put(pos, new PartState());
+        }
+        edits = new LinkedHashMap<>();
+        if (changed) {
+            compile();
+            dirty = true;
+        }
+    }
+
+    private void compile() {
+        List<Node> built = new ArrayList<>();
+        Map<OutKey, Integer> index = new HashMap<>();
+        for (Map.Entry<Pos, OpticalPart> entry : parts.entrySet()) {
+            Pos pos = entry.getKey();
+            OpticalPart part = entry.getValue();
+            for (Facing facing : part.outputFaces()) {
+                OutKey key = new OutKey(pos, facing);
+                index.put(key, built.size());
+                built.add(new Node(pos, facing, part));
+            }
+        }
+        for (Node node : built) {
+            Pos cursor = node.pos;
+            for (int step = 1; step <= maxRange; step++) {
+                cursor = node.face.step(cursor);
+                OpticalPart hit = parts.get(cursor);
+                if (hit != null) {
+                    node.target = cursor;
+                    node.targetFace = node.face.opposite();
+                    node.accepted = hit.acceptsInput(node.targetFace);
+                    node.distance = step;
+                    break;
+                }
+            }
+            if (node.target == null) node.distance = maxRange;
+        }
+
+        Map<InKey, List<Integer>> upstream = new HashMap<>();
+        for (int i = 0; i < built.size(); i++) {
+            Node node = built.get(i);
+            if (node.target != null && node.accepted) {
+                upstream.computeIfAbsent(new InKey(node.target, node.targetFace),
+                        key -> new ArrayList<>()).add(i);
+            }
+        }
+        List<Edge> builtEdges = new ArrayList<>();
+        for (Map.Entry<Pos, OpticalPart> entry : parts.entrySet()) {
+            Pos pos = entry.getKey();
+            for (OpticalPart.Link link : entry.getValue().links()) {
+                Integer to = index.get(new OutKey(pos, link.out()));
+                if (to == null) throw new IllegalStateException("缺少出射通道: " + pos + " " + link.out());
+                List<Integer> sources = upstream.get(new InKey(pos, link.in()));
+                if (sources == null) continue;
+                for (int source : sources) builtEdges.add(new Edge(to, source, link.factor()));
+            }
+        }
+        nodes = List.copyOf(built);
+        edges = List.copyOf(builtEdges);
+        incident = Map.of();
+        outgoing = Map.of();
+        absorbed = Map.of();
+        measured = Map.of();
+        unstable = Set.of();
+        beams = List.of();
+        balance = new Balance(Spectrum.ZERO, Spectrum.ZERO,
+                Spectrum.ZERO, Spectrum.ZERO, Spectrum.ZERO);
+    }
+
+    /** 设置光源档位，0 关闭，1 满档。只重解，不需要重新编译端口。 */
+    public boolean setSourceLevel(Pos pos, double level) {
+        commit();
+        OpticalPart part = parts.get(pos);
+        if (part == null || part.kind() != OpticalPart.Kind.SOURCE) return false;
+        if (!Double.isFinite(level) || level < 0 || level > 1) {
+            throw new IllegalArgumentException("光源档位须在 [0,1] 内");
+        }
+        PartState state = states.get(pos);
+        if (state.level != level) {
+            state.level = level;
+            dirty = true;
+        }
+        return true;
+    }
+
+    public double sourceLevel(Pos pos) {
+        OpticalPart part = parts.get(pos);
+        PartState state = states.get(pos);
+        if (part == null || part.kind() != OpticalPart.Kind.SOURCE || state == null) return 0;
+        return state.level;
+    }
+
+    /** 每刻固定顺序：提交编辑、必要时求解稳态光路、推进能量/剂量、按周期采样。 */
+    public void tick() {
+        commit();
+        if (dirty) {
+            solve();
+            dirty = false;
+        }
+        ticks++;
+        for (Map.Entry<Pos, OpticalPart> entry : parts.entrySet()) {
+            Pos pos = entry.getKey();
+            OpticalPart part = entry.getValue();
+            PartState state = states.get(pos);
+            Spectrum deposited = absorbed.getOrDefault(pos, Spectrum.ZERO);
+            double power = deposited.total();
+            switch (part.kind()) {
+                case ABSORBER -> state.heatJ += power * DT;
+                case PROCESSOR -> {
+                    if (power + EPS >= part.capability().requiredPowerW()) state.doseJ += power * DT;
+                }
+                case SENSOR -> {
+                    if (state.sample == null || ticks - state.sample.tick() >= part.samplePeriodTicks()) {
+                        state.sample = new SensorSample(ticks,
+                                measured.getOrDefault(pos, Spectrum.ZERO));
+                    }
+                }
+                default -> { }
+            }
+        }
+    }
+
+    private void solve() {
+        int count = nodes.size();
+        double[][] flux = new double[count][Spectrum.BANDS];
+        Spectrum[] injection = new Spectrum[count];
+        Spectrum emitted = Spectrum.ZERO;
+        for (int i = 0; i < count; i++) {
+            Node node = nodes.get(i);
+            if (node.part.kind() == OpticalPart.Kind.SOURCE) {
+                PartState state = states.get(node.pos);
+                Spectrum out = node.part.emission().times(state.level);
+                injection[i] = out;
+                emitted = emitted.plus(out);
+            }
+        }
+
+        int[] parent = new int[count];
+        for (int i = 0; i < count; i++) parent[i] = i;
+        for (Edge edge : edges) union(parent, edge.from(), edge.to());
+        Map<Integer, List<Integer>> groups = new LinkedHashMap<>();
+        for (int i = 0; i < count; i++) {
+            groups.computeIfAbsent(find(parent, i), key -> new ArrayList<>()).add(i);
+        }
+
+        Set<Pos> nextUnstable = new HashSet<>();
+        Spectrum unstableLoss = Spectrum.ZERO;
+        for (List<Integer> group : groups.values()) {
+            boolean hasInjection = false;
+            for (int g : group) {
+                if (injection[g] != null && injection[g].total() > 0) {
+                    hasInjection = true;
+                    break;
+                }
+            }
+            if (!hasInjection) continue;
+
+            int size = group.size();
+            Map<Integer, Integer> local = new HashMap<>();
+            for (int i = 0; i < size; i++) local.put(group.get(i), i);
+            double[][] componentFlux = new double[size][Spectrum.BANDS];
+            boolean bad = false;
+            for (int band = 0; band < Spectrum.BANDS && !bad; band++) {
+                double[][] matrix = new double[size][size];
+                for (int i = 0; i < size; i++) matrix[i][i] = 1;
+                double[] rhs = new double[size];
+                for (Edge edge : edges) {
+                    Integer to = local.get(edge.to());
+                    Integer from = local.get(edge.from());
+                    if (to == null || from == null) continue;
+                    double coefficient = edge.factor().band(band);
+                    if (coefficient != 0) matrix[to][from] -= coefficient;
+                }
+                boolean any = false;
+                for (int i = 0; i < size; i++) {
+                    Spectrum in = injection[group.get(i)];
+                    if (in != null) rhs[i] = in.band(band);
+                    if (rhs[i] != 0) any = true;
+                }
+                if (!any) continue;
+                double[] answer = solveLinear(matrix, rhs);
+                if (answer == null) {
+                    bad = true;
+                    break;
+                }
+                for (int i = 0; i < size; i++) {
+                    double value = answer[i];
+                    if (!Double.isFinite(value)) {
+                        bad = true;
+                        break;
+                    }
+                    componentFlux[i][band] = Math.max(0, value);
+                }
+            }
+            if (bad) {
+                for (int g : group) {
+                    nextUnstable.add(nodes.get(g).pos);
+                    if (injection[g] != null) unstableLoss = unstableLoss.plus(injection[g]);
+                }
+            } else {
+                for (int i = 0; i < size; i++) {
+                    int g = group.get(i);
+                    flux[g] = componentFlux[i];
+                }
+            }
+        }
+
+        Map<Pos, double[][]> incoming = new HashMap<>();
+        for (Pos pos : parts.keySet()) incoming.put(pos, new double[Facing.values().length][Spectrum.BANDS]);
+        Spectrum blocked = Spectrum.ZERO;
+        Spectrum escaped = Spectrum.ZERO;
+        for (int i = 0; i < count; i++) {
+            Node node = nodes.get(i);
+            Spectrum fluxOnNode = spectrum(flux[i]);
+            if (node.target == null) {
+                escaped = escaped.plus(fluxOnNode);
+            } else if (!node.accepted) {
+                blocked = blocked.plus(fluxOnNode);
+            } else {
+                double[][] destination = incoming.get(node.target);
+                for (int band = 0; band < Spectrum.BANDS; band++) {
+                    destination[node.targetFace.ordinal()][band] += flux[i][band];
+                }
+            }
+        }
+
+        Map<Pos, Spectrum> nextIncident = new HashMap<>();
+        Map<Pos, Spectrum> nextOutgoing = new HashMap<>();
+        Map<Pos, Spectrum> nextAbsorbed = new HashMap<>();
+        Map<Pos, Spectrum> nextMeasured = new HashMap<>();
+        Spectrum absorbedTotal = Spectrum.ZERO;
+        for (Map.Entry<Pos, OpticalPart> entry : parts.entrySet()) {
+            Pos pos = entry.getKey();
+            OpticalPart part = entry.getValue();
+            Spectrum inTotal = Spectrum.ZERO;
+            Spectrum absorbedHere = Spectrum.ZERO;
+            Spectrum measuredHere = Spectrum.ZERO;
+            for (Facing face : part.inputFaces()) {
+                Spectrum in = spectrum(incoming.get(pos)[face.ordinal()]);
+                inTotal = inTotal.plus(in);
+                absorbedHere = absorbedHere.plus(in.hadamard(part.lossFactor(face)));
+                if (part.kind() == OpticalPart.Kind.SENSOR) {
+                    // 探头报告入射光本身；response 只表示它探测时截走损耗的比例。
+                    measuredHere = measuredHere.plus(in);
+                }
+            }
+            nextIncident.put(pos, inTotal);
+            nextAbsorbed.put(pos, absorbedHere);
+            nextMeasured.put(pos, measuredHere);
+            absorbedTotal = absorbedTotal.plus(absorbedHere);
+        }
+        for (int i = 0; i < count; i++) {
+            Node node = nodes.get(i);
+            nextOutgoing.merge(node.pos, spectrum(flux[i]), Spectrum::plus);
+        }
+
+        List<Beam> builtBeams = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            Node node = nodes.get(i);
+            Spectrum fluxOnNode = spectrum(flux[i]);
+            if (fluxOnNode.isZero()) continue;
+            Outcome outcome = node.target == null ? Outcome.ESCAPED
+                    : node.accepted ? Outcome.TRANSMITTED : Outcome.BLOCKED;
+            builtBeams.add(new Beam(node.pos, node.face,
+                    Optional.ofNullable(node.target), node.distance, fluxOnNode, outcome));
+        }
+
+        incident = Map.copyOf(nextIncident);
+        outgoing = Map.copyOf(nextOutgoing);
+        absorbed = Map.copyOf(nextAbsorbed);
+        measured = Map.copyOf(nextMeasured);
+        unstable = Set.copyOf(nextUnstable);
+        beams = List.copyOf(builtBeams);
+        balance = new Balance(emitted, absorbedTotal, blocked, escaped, unstableLoss);
+    }
+
+    private static double[] solveLinear(double[][] matrix, double[] rhs) {
+        int n = rhs.length;
+        for (int col = 0; col < n; col++) {
+            int pivot = col;
+            for (int row = col + 1; row < n; row++) {
+                if (Math.abs(matrix[row][col]) > Math.abs(matrix[pivot][col])) pivot = row;
+            }
+            if (Math.abs(matrix[pivot][col]) < EPS) return null;
+            if (pivot != col) {
+                double[] swapRow = matrix[pivot];
+                matrix[pivot] = matrix[col];
+                matrix[col] = swapRow;
+                double swapValue = rhs[pivot];
+                rhs[pivot] = rhs[col];
+                rhs[col] = swapValue;
+            }
+            double diagonal = matrix[col][col];
+            for (int row = col + 1; row < n; row++) {
+                double factor = matrix[row][col] / diagonal;
+                if (factor == 0) continue;
+                for (int k = col; k < n; k++) matrix[row][k] -= factor * matrix[col][k];
+                rhs[row] -= factor * rhs[col];
+            }
+        }
+        double[] answer = new double[n];
+        for (int row = n - 1; row >= 0; row--) {
+            double value = rhs[row];
+            for (int col = row + 1; col < n; col++) value -= matrix[row][col] * answer[col];
+            answer[row] = value / matrix[row][row];
+        }
+        return answer;
+    }
+
+    private static int find(int[] parent, int value) {
+        int root = value;
+        while (parent[root] != root) root = parent[root];
+        while (parent[value] != value) {
+            int next = parent[value];
+            parent[value] = root;
+            value = next;
+        }
+        return root;
+    }
+
+    private static void union(int[] parent, int a, int b) {
+        int ra = find(parent, a);
+        int rb = find(parent, b);
+        if (ra != rb) parent[ra] = rb;
+    }
+
+    private static Spectrum spectrum(double[] bands) {
+        return new Spectrum(bands[0], bands[1], bands[2], bands[3]);
+    }
+
+    public Optional<Reading> read(Pos pos) {
+        OpticalPart part = parts.get(pos);
+        if (part == null) return Optional.empty();
+        PartState state = states.get(pos);
+        Spectrum in = incident.getOrDefault(pos, Spectrum.ZERO);
+        Spectrum out = outgoing.getOrDefault(pos, Spectrum.ZERO);
+        Spectrum lost = absorbed.getOrDefault(pos, Spectrum.ZERO);
+        State status;
+        if (unstable.contains(pos)) status = State.UNSTABLE;
+        else if (part.kind() == OpticalPart.Kind.SOURCE) {
+            status = state.level == 0 ? State.OFF : State.LIT;
+        } else if (in.total() <= 0) status = State.DARK;
+        else if (part.kind() == OpticalPart.Kind.PROCESSOR
+                && in.total() + EPS < part.capability().requiredPowerW()) {
+            status = State.BELOW_CAPABILITY;
+        } else status = State.LIT;
+        double stored = switch (part.kind()) {
+            case ABSORBER -> state.heatJ;
+            case PROCESSOR -> state.doseJ;
+            default -> 0;
+        };
+        boolean ready = part.kind() == OpticalPart.Kind.PROCESSOR
+                && state.doseJ + EPS >= part.capability().requiredDoseJ();
+        Optional<SensorSample> sample = part.kind() == OpticalPart.Kind.SENSOR
+                ? Optional.ofNullable(state.sample) : Optional.empty();
+        return Optional.of(new Reading(status, in, out, lost, stored, ready, sample));
+    }
+
+    /** 吸收体积热容量换得的温升；只对吸收体有意义，其他构件返回 NaN。 */
+    public double temperatureC(Pos pos) {
+        OpticalPart part = parts.get(pos);
+        PartState state = states.get(pos);
+        if (part == null || state == null || part.kind() != OpticalPart.Kind.ABSORBER) {
+            return Double.NaN;
+        }
+        return AMBIENT_C + state.heatJ / part.heatCapacityJPerK();
+    }
+
+    public Balance balance() {
+        return balance;
+    }
+
+    public List<Beam> beams() {
+        return beams;
+    }
+
+    public boolean unstable(Pos pos) {
+        return unstable.contains(pos);
+    }
+}

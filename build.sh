@@ -39,4 +39,7 @@ if [[ "$TASK" != "build" ]]; then
             run java -Xms256m -Xmx1g -cp "$CLASSES:$CHECKS" "industry.core.${RUNS[$k]}"
         fi
     done
+    if [[ "$TASK" == "test" || "$TASK" == "all" ]]; then
+        run java -Xms256m -Xmx1g -cp "$CLASSES:$CHECKS" industry.optics.OpticalRegression
+    fi
 fi
