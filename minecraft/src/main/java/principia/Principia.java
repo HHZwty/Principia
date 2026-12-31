@@ -23,6 +23,8 @@ public final class Principia {
     static final DeferredRegister<net.minecraft.world.inventory.MenuType<?>> MENUS = DeferredRegister.create(Registries.MENU, ID);
     static final Supplier<net.minecraft.world.inventory.MenuType<MillMenu>> MILL_MENU = MENUS.register("mill", () ->
         new net.minecraft.world.inventory.MenuType<>(MillMenu::new, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS));
+    static final Supplier<net.minecraft.world.inventory.MenuType<CutterMenu>> CUTTER_MENU = MENUS.register("cutter", () ->
+        new net.minecraft.world.inventory.MenuType<>(CutterMenu::new, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS));
     static final Supplier<net.minecraft.world.inventory.MenuType<ShearMenu>> SHEAR_MENU = MENUS.register("shear", () ->
         new net.minecraft.world.inventory.MenuType<>(ShearMenu::new, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS));
     static final Supplier<net.minecraft.world.inventory.MenuType<GoggleMenu>> GOGGLE_MENU = MENUS.register("goggles", () ->

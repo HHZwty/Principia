@@ -10,6 +10,7 @@ enum ComponentType {
     SHEAR_FEED, KNIFE_ROTOR, FINE_GEAR_30, FINE_GEAR_60;
     DeferredBlock<MachineBlock> block;
     String id() { return name().toLowerCase(Locale.ROOT); }
+    boolean cutter() { return this==MECHANICAL_SHEAR || this==SHEAR_FEED || this==KNIFE_ROTOR; }
     boolean horizontalFeed() { return this==BELT || this==MECHANICAL_SHEAR || this==SHEAR_FEED; }
     boolean moving() { return this != FRAME && this != MOTOR && this != BEARING; }
     Part part(Axis axis, int setting) {

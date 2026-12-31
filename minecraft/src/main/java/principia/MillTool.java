@@ -83,6 +83,7 @@ final class MillTool extends Item {
             w.commit();
             Nip nip = find(w,p,ctx.getClickLocation());
             if (mode == Mode.INSPECT) inspect(level,p,player,state,w,nip);
+            else if (state.getBlock() instanceof MachineBlock b && b.type.cutter()) CutterMenu.interact(level,p,player,b.type,ctx.getItemInHand());
             else if (state.getBlock() instanceof MachineBlock b && b.type.horizontalFeed()) Conveyor.use(level,w,pos(p),player,ctx.getItemInHand());
             else if (nip == null) say(player,"请点两根平行光面辊中的任意一根。辊轴须同向，部件须在同一区块。");
             else if (player.isShiftKeyDown()) MillOutput.take(level,w,nip,player);
@@ -148,7 +149,7 @@ final class MillTool extends Item {
         if (player.isShiftKeyDown() && b.type==MECHANICAL_SHEAR) {
             Lane lane=Conveyor.lane(w,pos(p));
             int next=switch (w.cutLengthMm(lane)) { case 500 -> 1000; case 1000 -> 250; default -> 500; };
-            if (!w.setCutLengthMm(lane,next)) say(player,"有料时不能改定尺，空手右键取回剩余钢板。");
+            if (!w.setCutLengthMm(lane,next)) say(player,"有料时不能改定尺，潜行空手右键取回剩余钢板。");
             else { of(level).setDirty(); say(player,"剪板定尺 → %d mm · 短余料从下方排出。",next); }
             return;
         }
@@ -179,7 +180,7 @@ final class MillTool extends Item {
         if (b.type==SHEAR_FEED) {
             Lane lane=Conveyor.lane(w,pos(p));
             var reading=w.read(lane).orElseThrow();
-            say(player,"%s · 每转一刀 · 空手取料",Conveyor.rotaryStatus(w,lane));
+            say(player,"%s · 每转一刀 · 空手开面板，潜行取料",Conveyor.rotaryStatus(w,lane));
             int sign=w.batchDirection(lane);
             if (sign==0) sign=Conveyor.sign(w,lane);
             say(player,"%s · %s",sign==0?"检查动力及传动比":"出口 "+block(w.port(lane,sign).pos()).toShortString(),
@@ -191,7 +192,7 @@ final class MillTool extends Item {
             Lane lane=Conveyor.lane(w,pos(p));
             int sign=Conveyor.sign(w,lane);
             var reading=w.read(lane).orElseThrow();
-            say(player,"定尺 %d mm · 刀具上限 20 mm · 空仓潜行右键换档 · 空手取料",w.cutLengthMm(lane));
+            say(player,"定尺 %d mm · 刀具上限 20 mm · 空仓潜行右键换档 · 空手开面板，潜行取料",w.cutLengthMm(lane));
             say(player,"%s · 下方留空排余料 · %s",sign==0?"无动力":"出口 "+block(w.port(lane,sign).pos()).toShortString(),
                     reading.piece().map(Steel::from).map(Steel::dimensions).orElse("空仓"));
             if (reading.state()==Workshop.State.OUTPUT_BLOCKED) say(player,"请检查前方出料口、下游动力以及下方余料口。");
@@ -274,7 +275,7 @@ final class MillTool extends Item {
             ItemStack stack = new ItemStack(tool);
             if (!player.getInventory().contains(stack) && player.getInventory().getFreeSlot() >= 0) player.getInventory().add(stack.copyWithCount(tool==Principia.BILLET.get() ? 8 : tool==Principia.PLATE.get() ? 2 : 1));
         }
-        if (rotary) say(player,"旋剪已搭好。长厚钢板右键下辊 · 南侧出料。空仓后换细齿轮：下 60 上 30，500 → 250 mm。");
+        if (rotary) say(player,"旋剪已搭好。空手右键开面板，持板右键送料 · 北进南出。空仓后换细齿轮：下 60 上 30，500 → 250 mm。");
         else say(player,"轧机已搭好。空手右键银色辊打开面板，热钢坯右键送料，钢板自动掉出。");
     }
 }

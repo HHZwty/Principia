@@ -2,6 +2,7 @@ package principia;
 
 import industry.core.Axis;
 import industry.core.Lane;
+import industry.core.Kind;
 import industry.core.Part;
 import industry.core.Nip;
 import java.util.HashSet;
@@ -25,6 +26,20 @@ final class FactoryData extends SavedData {
     private static final Factory<FactoryData> FACTORY = new Factory<>(FactoryData::new, FactoryData::load);
     private final Map<Long,Workshop> cells = new HashMap<>();
     private final Map<Lane,MillControl> controls = new HashMap<>();
+    // Only non-default switches need storage. A missing entry (including old saves) runs on auto.
+    private final HashSet<Pos> manual=new HashSet<>(), stoppedCutters=new HashSet<>();
+    boolean stopped(Pos p) { return stoppedCutters.contains(p); }
+    boolean automatic(Pos p) { return !manual.contains(p); }
+    boolean canReceive(Pos p) { return automatic(p) && !stopped(p); }
+    void stop(Pos p,boolean brake) {
+        if (brake) stoppedCutters.add(p); else stoppedCutters.remove(p);
+        setDirty();
+    }
+    void automatic(Pos p,boolean enabled) {
+        if (enabled) manual.remove(p); else manual.add(p);
+        setDirty();
+    }
+    private void forgetCutter(Pos p) { manual.remove(p); stoppedCutters.remove(p); }
     MillControl control(Nip nip) { return controls.computeIfAbsent(Lane.of(nip),key -> new MillControl()); }
     static FactoryData of(ServerLevel level) {
         return level.getDataStorage().computeIfAbsent(FACTORY,"principia_workshops");
@@ -41,6 +56,7 @@ final class FactoryData extends SavedData {
             for (var nip:w.nips()) if (MillTool.contains(nip.a(),pos(p)) || MillTool.contains(nip.b(),pos(p)))
                 controls.remove(Lane.of(nip));
         }
+        forgetCutter(pos(p));
         w.remove(pos(p)); setDirty();
     }
 
@@ -80,7 +96,7 @@ final class FactoryData extends SavedData {
         if (w.nipAt(from)==null && (w.speed(from.pos())==0 || Conveyor.sign(w,from)!=sign)) return false;
         if (to==null) return MillOutput.clear(level,block(out.pos()));
         Nip n=w.nipAt(to);
-        if (n==null) return w.speed(to.pos())!=0 && Conveyor.sign(w,to)==sign;
+        if (n==null) return canReceive(to.pos()) && w.speed(to.pos())!=0 && Conveyor.sign(w,to)==sign;
         var c=control(n);
         if (!c.auto || !c.ready(w,n) || c.sign(w,n)!=sign || Steel.from(piece)==null
                 || Steel.gauge(piece)<=Math.round(w.gapM(to).orElseThrow()*10000)) return false;
@@ -98,13 +114,14 @@ final class FactoryData extends SavedData {
             LevelChunk chunk = level.getChunkSource().getChunkNow(cp.x,cp.z);
             if (chunk == null) continue;
             Workshop w = entry.getValue();
+            var stopped=new HashSet<Lane>();
             // Reconcile after reload or external block edits; never interpret unload as removal.
             for (Pos p : w.partsView().keySet()) {
-                if (!(chunk.getBlockState(block(p)).getBlock() instanceof MachineBlock)) w.remove(p);
+                if (!(chunk.getBlockState(block(p)).getBlock() instanceof MachineBlock)) { data.forgetCutter(p); w.remove(p); }
+                else if (data.stopped(p)) stopped.add(Conveyor.lane(w,p));
             }
             w.commit();
             data.syncBrakes(w);
-            var stopped=new HashSet<Lane>();
             var reversed=new HashSet<Lane>();
             for (Nip nip:w.nips()) {
                 MillControl c=data.control(nip);
@@ -114,7 +131,8 @@ final class FactoryData extends SavedData {
                 if (w.ticks()%4==0) MillIntake.scan(level,w,nip,c);
             }
             if (w.ticks()%4==0) w.partsView().forEach((p,part)->{
-                if (part.kind()==industry.core.Kind.BELT || part.kind()==industry.core.Kind.SHEAR) Conveyor.scan(level,w,p);
+                if (part.kind()==Kind.BELT || ((part.kind()==Kind.SHEAR || part.kind()==Kind.SHEAR_FEED) && data.canReceive(p)))
+                    Conveyor.scan(level,w,p);
             });
             w.tickInterlocked(stopped,reversed,(from,out,to,sign,piece) -> data.transfer(level,w,from,out,to,sign,piece));
             MillOutput.eject(level,w);
@@ -164,12 +182,16 @@ final class FactoryData extends SavedData {
             Lane l=e.getKey();
             settings.put(block(l.pos()).asLong()+":"+l.axis(),e.getValue().save());
         }
+        tag.putLongArray("manualCutters",manual.stream().mapToLong(p->block(p).asLong()).toArray());
+        tag.putLongArray("stoppedCutters",stoppedCutters.stream().mapToLong(p->block(p).asLong()).toArray());
         tag.put("controls",settings);
         tag.put("regions",regions);
         return tag;
     }
     private static FactoryData load(CompoundTag tag, HolderLookup.Provider lookup) {
         FactoryData data = new FactoryData();
+        for (long p:tag.getLongArray("manualCutters")) data.manual.add(pos(BlockPos.of(p)));
+        for (long p:tag.getLongArray("stoppedCutters")) data.stoppedCutters.add(pos(BlockPos.of(p)));
         CompoundTag settings=tag.getCompound("controls");
         for (String key:settings.getAllKeys()) {
             String[] parts=key.split(":");

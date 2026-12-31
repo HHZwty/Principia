@@ -43,20 +43,17 @@ final class Conveyor {
             MillOutput.take(level,w,lane,null,player);
             return;
         }
+        if (!feed(level,w,lane,player,held)) MillTool.say(player,"请检查带轮动力和带上工件。空手右键取料。");
+    }
+    static boolean feed(ServerLevel level,Workshop w,Lane lane,Player player,ItemStack held) {
         var inv=player.getInventory();
         for(int slot=0;slot<inv.getContainerSize();slot++) if (inv.getItem(slot)==held) {
-            if (!accept(w,lane,held,false)) {
-                int stop=w.cutLengthMm(lane);
-                if (w.partsView().get(p).kind()==Kind.SHEAR_FEED)
-                    MillTool.say(player,"旋剪需两轴反转、四端支撑、空仓且板厚 ≤ 20 mm。扳手检查，空手右键取料。");
-                else if (stop>0) MillTool.say(player,"剪板机需接动力、空仓、板厚 ≤ 20 mm 且长度 ≥ %d mm。空手右键取料。",stop);
-                else MillTool.say(player,"请检查带轮动力和带上工件。空手右键取料。");
-                return;
-            }
+            if (!accept(w,lane,held,false)) return false;
             inv.setItem(slot,held.copyWithCount(held.getCount()-1));
             inv.setChanged(); of(level).setDirty();
-            return;
+            return true;
         }
+        return false;
     }
     // Scan only the head of a powered run, never every belt in the factory.
     static void scan(ServerLevel level,Workshop w,Pos p) {
@@ -64,14 +61,21 @@ final class Conveyor {
         Lane lane=lane(w,p);
         int dir=sign(w,lane);
         if (dir==0 || w.batchDirection(lane)!=0 || w.receiver(lane,-dir)!=null) return;
-        BlockPos top=block(p).above();
-        if (!level.isEmptyBlock(top)) return;
-        for (ItemEntity e:level.getEntitiesOfClass(ItemEntity.class,new AABB(top),ItemEntity::isAlive)) {
-            if (e.hasPickUpDelay() || !e.blockPosition().equals(top) || !accept(w,lane,e.getItem(),false)) continue;
+        Kind kind=w.partsView().get(p).kind();
+        if (kind==Kind.SHEAR_FEED && w.rotaryShear(lane).pitchMm()==0) return;
+        // The knife occupies the top of a rotary shear. Keep the legacy top pickup, too.
+        if (kind!=Kind.BELT && pickup(level,w,lane,block(w.port(lane,-dir).pos()))) return;
+        if (kind!=Kind.SHEAR_FEED) pickup(level,w,lane,block(p).above());
+    }
+    private static boolean pickup(ServerLevel level,Workshop w,Lane lane,BlockPos inlet) {
+        if (!MillOutput.clear(level,inlet)) return false;
+        for (ItemEntity e:level.getEntitiesOfClass(ItemEntity.class,new AABB(inlet),ItemEntity::isAlive)) {
+            if (e.hasPickUpDelay() || !e.blockPosition().equals(inlet) || !accept(w,lane,e.getItem(),false)) continue;
             int count=e.getItem().getCount();
             if (count==1) e.discard(); else e.setItem(e.getItem().copyWithCount(count-1));
-            break;
+            return true;
         }
+        return false;
     }
     static int icon(Workshop w,Pos p) {
         Lane lane=lane(w,p);

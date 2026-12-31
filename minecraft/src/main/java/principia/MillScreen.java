@@ -24,6 +24,7 @@ public final class MillScreen extends AbstractContainerScreen<MillMenu> {
     @SubscribeEvent public static void register(RegisterMenuScreensEvent event) {
         event.register(Principia.GOGGLE_MENU.get(),GoggleScreen::new);
         event.register(Principia.MILL_MENU.get(),MillScreen::new);
+        event.register(Principia.CUTTER_MENU.get(),CutterScreen::new);
         event.register(Principia.SHEAR_MENU.get(),ShearScreen::new);
     }
     private MillScreen(MillMenu menu, Inventory inv, Component title) {

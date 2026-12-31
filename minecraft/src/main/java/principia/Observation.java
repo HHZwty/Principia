@@ -165,19 +165,22 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
         int stop=w.cutLengthMm(lane);
         boolean shear=stop!=0;
         boolean rotary=w.partsView().get(p).kind()==Kind.SHEAR_FEED;
+        boolean stopped=(shear || rotary) && of(level).stopped(p);
         if (rotary) {
-            String status=Conveyor.rotaryStatus(w,lane);
             boolean fault=w.rotaryShear(lane).pitchMm()==0;
-            rows.add(new Row(fault?ALERT:PATH.color,status,status,fault?7:5));
+            if (!stopped) {
+                String status=Conveyor.rotaryStatus(w,lane);
+                rows.add(new Row(fault?ALERT:PATH.color,status,status,fault?7:5));
+            }
             reading.piece().map(Steel::from).ifPresent(s->rows.add(new Row(PATH.color,"机内 "+s.dimensions(),"",0)));
-            if (fault && sign==0) return null;
+            if (!stopped && fault && sign==0) return null;
         }
         if (shear) {
             rows.add(new Row(PATH.color,fmt("定尺 %d mm · 刀具 ≤ 20 mm",stop),fmt("定尺 %d mm",stop),5));
             reading.piece().map(Steel::from).ifPresent(s->rows.add(new Row(PATH.color,"机内 "+s.dimensions(),"",0)));
         }
         String noPower=shear || rotary?"剪板机未接动力":"带轮未接动力";
-        if (sign==0) { rows.add(new Row(ALERT,noPower)); return null; }
+        if (sign==0) { rows.add(new Row(ALERT,stopped ? "制动停机" : noPower)); return null; }
         BlockPos inlet=block(w.port(lane,-sign).pos()), exit=block(w.port(lane,sign).pos());
         boolean blocked=reading.state()==Workshop.State.OUTPUT_BLOCKED ||
                 (w.receiver(lane,sign)==null && !MillOutput.clear(level,exit));
@@ -186,7 +189,8 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
                 && !MillOutput.clear(level,block(p).below());
         blocked |= scrapBlocked;
         String status;
-        if (!w.powered(p)) status=noPower;
+        if (stopped) status="制动停机";
+        else if (!w.powered(p)) status=noPower;
         else if (reading.state()==Workshop.State.WRONG_DIRECTION) status="逆向 · 请取回";
         else if (scrapBlocked) status="下方余料口受阻";
         else if (blocked) status="出口受阻";

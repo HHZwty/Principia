@@ -109,6 +109,112 @@ public final class MillTest {
         } catch(ReflectiveOperationException ex) { throw new IllegalStateException(ex); }
         finally { buf.release(); }
     }
+    @GameTest(template="empty",templateNamespace="principia_test",timeoutTicks=530)
+    public static void cutter(GameTestHelper h) {
+        var level=h.getLevel();
+        var p=h.makeMockServerPlayerInLevel();
+        p.setGameMode(GameType.CREATIVE);
+        BlockPos site=h.absolutePos(new BlockPos(7,3,7));
+        var chunk=new ChunkPos(site);
+        BlockPos at=new BlockPos(Math.clamp(site.getX(),chunk.getMinBlockX()+3,chunk.getMaxBlockX()-1),
+                site.getY(),Math.clamp(site.getZ(),chunk.getMinBlockZ()+2,chunk.getMaxBlockZ()-2));
+        p.setPos(at.getX()+.5,at.getY(),at.getZ()-3.5);
+        for(int x=-3;x<=1;x++) for(int z=-2;z<=2;z++)
+            level.setBlockAndUpdate(at.offset(x,-1,z),Blocks.STONE.defaultBlockState());
+        use(p,at.below(),"rotary_shear_plan",false);
+        p.getInventory().clearContent();
+        var plate=new ItemStack(item("steel_plate_20mm"));
+        int feed=(200<<18)|250000;
+        var loose=new net.minecraft.world.entity.item.ItemEntity(level,at.getX()+.5,at.getY()+.1,at.getZ()-.5,plate.copyWithCount(2));
+        var hit=new BlockHitResult(Vec3.atCenterOf(at.above()),Direction.NORTH,at.above(),false);
+        h.runAtTickTime(10,()->{
+            p.setItemInHand(InteractionHand.MAIN_HAND,plate.copyWithCount(2));
+            p.gameMode.useItemOn(p,level,p.getMainHandItem(),InteractionHand.MAIN_HAND,hit);
+            h.assertTrue(p.getMainHandItem().getCount()==1,"Blade hand feed did not consume exactly one");
+            p.getInventory().setItem(10,p.getMainHandItem());
+            p.setItemInHand(InteractionHand.MAIN_HAND,ItemStack.EMPTY);
+            p.gameMode.useItemOn(p,level,p.getMainHandItem(),InteractionHand.MAIN_HAND,hit);
+            var menu=p.containerMenu;
+            h.assertTrue(menu!=p.inventoryMenu && menu.stillValid(p) && menu.clickMenuButton(p,2),"No knife menu or recovery");
+            h.assertTrue(!menu.clickMenuButton(p,2) && p.getInventory().countItem(plate.getItem())==2,"Double take");
+            h.assertTrue(!menu.clickMenuButton(p,feed-1) && menu.clickMenuButton(p,feed)
+                    && !menu.clickMenuButton(p,feed) && p.getInventory().countItem(plate.getItem())==1,"Console handoff");
+            h.assertTrue(menu.clickMenuButton(p,5),"Brake command");
+        });
+        h.runAtTickTime(25,()->{
+            var menu=p.containerMenu;
+            h.assertTrue(speed(level,at)==0 && speed(level,at.above())==0 && observe(h,level,at,0,8).contains("制动"),"Both shafts must brake");
+            h.assertTrue(menu.clickMenuButton(p,2) && !menu.clickMenuButton(p,feed) && menu.clickMenuButton(p,4),"Stopped feed or recovery");
+            loose.setNoPickUpDelay(); loose.setDeltaMovement(Vec3.ZERO); level.addFreshEntity(loose);
+        });
+        h.runAtTickTime(40,()->{
+            var port=level.getCapability(net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK,at.above(),Direction.UP);
+            h.assertTrue(port!=null && !port.insertItem(0,plate,true).isEmpty() && loose.getItem().getCount()==2,"Manual recovery refilled");
+            h.assertTrue(p.containerMenu.clickMenuButton(p,7) && port.insertItem(0,plate,true).isEmpty(),"Top simulation");
+        });
+        h.runAtTickTime(50,()->{
+            var menu=p.containerMenu;
+            h.assertTrue(loose.isAlive() && loose.getItem().getCount()==1 && menu.clickMenuButton(p,2),"Loose intake count");
+            loose.discard();
+            level.setBlockAndUpdate(at.above(2),Blocks.HOPPER.defaultBlockState());
+            var hopper=(net.minecraft.world.level.block.entity.HopperBlockEntity)level.getBlockEntity(at.above(2));
+            hopper.setItem(0,plate.copyWithCount(2));
+            h.assertTrue(menu.clickMenuButton(p,7),"Re-enable intake");
+        });
+        h.runAtTickTime(65,()->{
+            var hopper=(net.minecraft.world.level.block.entity.HopperBlockEntity)level.getBlockEntity(at.above(2));
+            h.assertTrue(hopper.getItem(0).getCount()==1 && p.containerMenu.clickMenuButton(p,2),"Top hopper over/under feed");
+            hopper.clearContent(); level.removeBlock(at.above(2),false);
+            // Move the west bearing support below it to leave room for a belt motor.
+            level.setBlockAndUpdate(at.west().below(),net.minecraft.world.level.block.Block.byItem(item("frame")).defaultBlockState());
+            level.setBlockAndUpdate(at.north().west(),net.minecraft.world.level.block.Block.byItem(item("motor")).defaultBlockState());
+            level.setBlockAndUpdate(at.north(),net.minecraft.world.level.block.Block.byItem(item("belt")).defaultBlockState());
+            var belt=level.getCapability(net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK,at.north(),Direction.UP);
+            h.assertTrue(belt!=null && belt.insertItem(0,plate,false).isEmpty(),"Belt feed");
+        });
+        h.runAtTickTime(132,()->{
+            h.assertTrue(observe(h,level,at.north(),0,8).contains("出口受阻") && speed(level,at)!=0,"Manual cutter drained belt or lost support");
+            h.assertTrue(p.containerMenu.clickMenuButton(p,7),"Enable line");
+        });
+        h.runAtTickTime(465,()->{
+            h.assertTrue(drops(level,at,"cut_steel_plate_20mm")==2 && drops(level,at,"workpiece")==1,"Belt to shear failed");
+            var old=p.containerMenu;
+            level.removeBlock(at,false);
+            h.assertTrue(!old.stillValid(p) && !old.clickMenuButton(p,5),"Detached menu");
+            String pass=System.getProperty("principia.test.restart", "");
+            if (pass.equals("write") || pass.equals("read")) {
+                // Same saved controls for the single-block and rotary shears. Use the compact one here.
+                BlockPos store=new BlockPos(Integer.getInteger("principia.test.x",8),22,Integer.getInteger("principia.test.z",8));
+                level.getChunkAt(store);
+                boolean writing=pass.equals("write");
+                if (writing) {
+                    h.assertTrue(level.isEmptyBlock(store) && level.isEmptyBlock(store.west()),"Cutter restart fixture occupied");
+                    level.setBlockAndUpdate(store,net.minecraft.world.level.block.Block.byItem(item("mechanical_shear")).defaultBlockState());
+                    level.setBlockAndUpdate(store.west(),net.minecraft.world.level.block.Block.byItem(item("motor")).defaultBlockState());
+                }
+                p.closeContainer();
+                p.setPos(store.getX()+.5,store.getY(),store.getZ()-2.5);
+                p.setItemInHand(InteractionHand.MAIN_HAND,ItemStack.EMPTY);
+                var target=new BlockHitResult(Vec3.atCenterOf(store),Direction.NORTH,store,false);
+                p.gameMode.useItemOn(p,level,p.getMainHandItem(),InteractionHand.MAIN_HAND,target);
+                var panel=p.containerMenu;
+                h.assertTrue(panel!=p.inventoryMenu && panel.stillValid(p),"Missing saved cutter");
+                if (writing) {
+                    h.assertTrue(panel.clickMenuButton(p,6) && panel.clickMenuButton(p,5),"Set cutter controls");
+                } else {
+                    h.assertTrue(observe(h,level,store,0,8).contains("制动") && panel.clickMenuButton(p,4),"Brake lost on restart");
+                    var input=level.getCapability(net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK,store,Direction.UP);
+                    h.assertTrue(input!=null && !input.insertItem(0,plate,true).isEmpty() && panel.clickMenuButton(p,7)
+                            && input.insertItem(0,plate,true).isEmpty(),"Manual intake lost on restart");
+                    level.removeBlock(store,false); level.removeBlock(store.west(),false);
+                }
+                System.out.println("PRINCIPIA RESTART: cutter manual intake and brake "+pass);
+            }
+            System.out.println("PRINCIPIA CUTTER: hand, console, brake, loose items, hopper and belt passed");
+            h.succeed();
+        });
+    }
+
     @GameTest(template="empty",templateNamespace="principia_test",timeoutTicks=850)
     public static void rotary(GameTestHelper h) {
         ServerLevel level=h.getLevel();
@@ -159,7 +265,7 @@ public final class MillTest {
             use(p,at,"steel_plate_20mm",false);
             h.assertTrue(p.getMainHandItem().isEmpty(),"Recovery input was rejected");
             int before=p.getInventory().countItem(item("steel_plate_20mm"));
-            use(p,at,null,false);
+            use(p,at,null,true);
             h.assertTrue(p.getInventory().countItem(item("steel_plate_20mm"))==before+1,"Manual recovery");
             use(p,at,"steel_plate_20mm",false);
             level.removeBlock(at.above(),false);

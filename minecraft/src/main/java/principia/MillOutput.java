@@ -72,6 +72,10 @@ final class MillOutput {
         MillControl c=nip==null ? null : of(level).control(nip);
         boolean paused=c!=null && c.auto;
         if (paused) c.auto=false;
+        if (nip==null && w.partsView().get(lane.pos()).kind()!=industry.core.Kind.BELT) {
+            paused=of(level).automatic(lane.pos());
+            if (paused) of(level).automatic(lane.pos(),false);
+        }
         of(level).setDirty();
         var message=net.minecraft.network.chat.Component.literal("已取回 ").append(one.getHoverName());
         if (paused) message.append(" · 已关闭自动送料");

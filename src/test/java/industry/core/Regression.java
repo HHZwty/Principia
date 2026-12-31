@@ -208,6 +208,23 @@ public final class Regression {
             for(var o:out) check(o.location().equals(ENTRY.next(1).next(1)),"bypassed exit belt");
             near(out.stream().mapToDouble(o->o.piece().mass()).sum(),STOCK.mass());
         });
+        run("rotary-shear console holds two independent shafts and preserves the stroke", () -> {
+            Workshop w=rotary(false,1);
+            Pos bottom=ROOT.offset(X,-2), blade=ROOT.offset(Y,1);
+            w.remove(bottom.offset(X,-1));
+            w.place(bottom,Part.motor(X,3,40000));
+            w.place(bottom.offset(Y,1),Part.motor(X,-3,40000));
+            feed(w,ENTRY,1,STOCK.reducedTo(.02));
+            advance(w,20);
+            double phase=w.read(ENTRY).orElseThrow().progress();
+            check(phase>0 && phase<1,"expected partial stroke");
+            for(int i=0;i<90;i++) w.tickInterlocked(java.util.Set.of(ENTRY),java.util.Set.of());
+            near(w.speed(ROOT),0); near(w.speed(blade),0);
+            near(w.read(ENTRY).orElseThrow().progress(),phase);
+            check(w.pendingOutputs().isEmpty(),"cut while braked");
+            advance(w,250);
+            near(w.drainOutputs().stream().mapToDouble(o->o.piece().mass()).sum(),STOCK.mass());
+        });
         run("rotary-shear blocked, unpowered and dismantled", () -> {
             Workshop w=rotary(true,1);
             Pos exit=ROOT.offset(Z,1), gear=ROOT.offset(X,-2), blade=ROOT.offset(Y,1);

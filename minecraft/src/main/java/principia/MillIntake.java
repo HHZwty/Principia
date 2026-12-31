@@ -24,7 +24,7 @@ final class MillIntake implements IItemHandler {
     }
     static void register(RegisterCapabilitiesEvent event) {
         event.registerBlock(Capabilities.ItemHandler.BLOCK,(level,p,state,be,side) ->
-                level instanceof ServerLevel server ? new MillIntake(server,p,side) : null,ComponentType.ROLL.block.get(),ComponentType.BELT.block.get(),ComponentType.MECHANICAL_SHEAR.block.get(),ComponentType.SHEAR_FEED.block.get());
+                level instanceof ServerLevel server ? new MillIntake(server,p,side) : null,ComponentType.ROLL.block.get(),ComponentType.BELT.block.get(),ComponentType.MECHANICAL_SHEAR.block.get(),ComponentType.SHEAR_FEED.block.get(),ComponentType.KNIFE_ROTOR.block.get());
     }
     static boolean accept(Workshop w,Nip nip,MillControl c,ItemStack stack,boolean simulate) {
         Steel input=Steel.read(stack);
@@ -48,8 +48,14 @@ final class MillIntake implements IItemHandler {
         if (!isItemValid(slot,stack) || !level.hasChunkAt(roll)) return stack;
         FactoryData data=of(level);
         Workshop w=data.at(roll); w.commit();
-        if (level.getBlockState(roll).getBlock() instanceof MachineBlock b && b.type.horizontalFeed()) {
-            Lane lane=Conveyor.lane(w,pos(roll));
+        if (level.getBlockState(roll).getBlock() instanceof MachineBlock b && (b.type.horizontalFeed() || b.type.cutter())) {
+            BlockPos feed=roll;
+            if (b.type==ComponentType.KNIFE_ROTOR) {
+                if (side!=Direction.UP || !level.getBlockState(roll.below()).is(ComponentType.SHEAR_FEED.block.get())) return stack;
+                feed=roll.below();
+            }
+            if (!data.canReceive(pos(feed)) || !w.partsView().containsKey(pos(feed))) return stack;
+            Lane lane=Conveyor.lane(w,pos(feed));
             if (side!=Direction.UP && side!=null && (!side.getAxis().name().equals(lane.axis().name())
                     || side.getAxisDirection().getStep()!=-Conveyor.sign(w,lane))) return stack;
             if (!Conveyor.accept(w,lane,stack,simulate)) return stack;

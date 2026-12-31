@@ -54,6 +54,7 @@ final class MachineBlock extends RotatedPillarBlock implements EntityBlock {
         if (!player.getMainHandItem().isEmpty()) return InteractionResult.PASS;
         if (level instanceof ServerLevel server) {
             if (type == ComponentType.ROLL && !player.isShiftKeyDown()) MillMenu.open(server,p,player,hit.getLocation());
+            else if (type.cutter()) CutterMenu.interact(server,p,player,type,net.minecraft.world.item.ItemStack.EMPTY);
             else MillTool.collect(server,p,player,hit.getLocation());
         }
         return InteractionResult.sidedSuccess(level.isClientSide);

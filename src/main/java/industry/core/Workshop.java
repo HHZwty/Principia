@@ -493,6 +493,12 @@ public final class Workshop {
     }
     public void tickInterlocked(Set<Lane> stopped, Set<Lane> reversed, Transfer transfer) {
         commit();
+        for (Lane lane : stopped) {
+            Station s=stations.get(lane);
+            if (s==null || s.nip!=null) continue;
+            drive.brake(lane.pos());
+            if (s.rotary!=null && s.rotary.assembled) drive.brake(s.rotary.knife);
+        }
         Set<Pos> ready = new HashSet<>();
         for (Nip nip : nips) {
             Lane lane = Lane.of(nip);
