@@ -1,6 +1,8 @@
 # PRINCIPIA · 工业原理
 
-独立机械仿真内核，M0.5 版本。当前没有 Minecraft 入口，生成的 JAR 不能放进 mods 目录。
+独立机械仿真内核，M1 开发中。当前没有 Minecraft 入口，生成的 JAR 不能放进 mods 目录。
+
+[M1 首轮 · 调辊隙与标准物品交接](docs/m1/PRODUCTS.md)
 
 [统一端口与转速表用法](docs/m05/PORTS.md) · [M0.5 迁移对照](docs/m05/REPORT.md) · Git 标签 v0.0.2-m05
 
@@ -18,7 +20,7 @@
 ./build.ps1 all      # 顺序执行测试、回放和基准
 ~~~
 
-场景搭建见 [Scenes.java](src/test/java/industry/core/Scenes.java)，仿真入口见 [Workshop.java](src/main/java/industry/core/Workshop.java)。新建场景时每刻由外部调用 tick()，只在 feed 返回 true 时扣料，每刻收取 drainOutputs() 返回的出料和退料。
+场景搭建见 [Scenes.java](src/test/java/industry/core/Scenes.java)，仿真入口见 [Workshop.java](src/main/java/industry/core/Workshop.java)。每刻由外部调用 tick()，只在 feedOne 返回 true 时扣料。用 pendingOutputs 查看出料，用 collect 领取标准品或 reclaim 取回工件。旧回放的 drainOutputs 会取走全部原始工件，不要混用。
 
 ## 版本管理
 

@@ -118,6 +118,11 @@ final class ProductChecks {
     static void run() {
         edges();
         Workshop w = millAt(.020);
+        check(w.setGapM(ENTRY,.00025) && w.feedOne(ENTRY,1,INGOT),"foil attempt");
+        advance(w,10);
+        check(w.read(ENTRY).orElseThrow().state()==State.NO_GRIP,"excessive draft must reject");
+        check(w.extract(ENTRY).orElseThrow().massMg()==1_000_000 && w.pendingOutputs().isEmpty(),
+                "rejected ingot must remain intact");
         check(!w.setGapM(ENTRY,.021) && !w.setGapM(ENTRY,Double.NaN)
                 && !w.setGapM(ENTRY,0),"invalid gap");
         Products plates = pass(w,new Products(INGOT,1),.0095,PLATE,2);
@@ -132,6 +137,7 @@ final class ProductChecks {
         check(w.gapM(ENTRY).orElseThrow()==.0095,"lost gap on rebuild");
         Products thin = pass(w,plates,.002,THIN,4);
         pass(w,thin,.00025,FOIL,20);
+        pass(w,plates,.00025,FOIL,20); // 独立对照：标准铁板能直接轧箔，无需强制中间工序。
         ledger();
         rework();
         System.out.println("PASS standardized products, tolerances, receipts, mass ledger and rework");
