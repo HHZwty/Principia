@@ -2,7 +2,9 @@
 
 [项目简介 · 第二版（可独立转发）](docs/PRINCIPIA-v2.md) · [蓝图与封装路线](PLAN.md#packaging)
 
-独立机械仿真内核，M1 开发中。当前没有 Minecraft 入口，生成的 JAR 不能放进 mods 目录。
+独立机械仿真内核，M1 · v0.0.4-m1。当前没有 Minecraft 入口，生成的 JAR 不能放进 mods 目录。
+
+[M1 验收与接口迁移](docs/m1/REPORT.md) · [存档与恢复示例](src/test/java/industry/core/SaveChecks.java)
 
 [M1 首轮 · 调辊隙与标准物品交接](docs/m1/PRODUCTS.md)
 
@@ -22,7 +24,7 @@
 ./build.ps1 all      # 顺序执行测试、回放和基准
 ~~~
 
-场景搭建见 [Scenes.java](src/test/java/industry/core/Scenes.java)，仿真入口见 [Workshop.java](src/main/java/industry/core/Workshop.java)。每刻由外部调用 tick()，只在 feedOne 返回 true 时扣料。用 pendingOutputs 查看出料，用 collect 领取标准品或 reclaim 取回工件。旧回放的 drainOutputs 会取走全部原始工件，不要混用。
+场景搭建见 [Scenes.java](src/test/java/industry/core/Scenes.java)，仿真入口见 [Workshop.java](src/main/java/industry/core/Workshop.java)。place/remove 只登记编辑，读取新结构前显式调用 commit() 或 tick()。只在 feedOne 返回 true 时扣料。用 pendingOutputs 查看出料，preview 预览，预留空间后 confirm 确认，或 reclaim 取回工件。旧回放的 drainOutputs 已限制为包内使用。
 
 ## 版本管理
 
