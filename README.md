@@ -1,5 +1,7 @@
 # PRINCIPIA · 工业原理
 
+[项目简介 · 第二版（可独立转发）](docs/PRINCIPIA-v2.md) · [蓝图与封装路线](PLAN.md#packaging)
+
 独立机械仿真内核，M1 开发中。当前没有 Minecraft 入口，生成的 JAR 不能放进 mods 目录。
 
 [M1 首轮 · 调辊隙与标准物品交接](docs/m1/PRODUCTS.md)
