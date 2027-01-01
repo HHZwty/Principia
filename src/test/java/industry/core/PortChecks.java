@@ -151,6 +151,9 @@ final class PortChecks {
                 && Math.abs(out.latest().orElseThrow().radiansPerSecond()-w.speed(wheel))<1e-12,"per-end tachometers");
         check(w.partsView().get(box).cvt().ratio()==ratio && Math.abs(w.speed(wheel)/w.speed(ROOT)-ratio)<1e-12,"exact ratio");
         check(Math.abs(w.observe(wheel).orElseThrow().shaft().signedStartingTorque()-750)<1e-8,"torque conversion");
+        var output=w.observe(box).orElseThrow().output(w.partsView().get(box).cvt());
+        check(Math.abs(output.shaft().signedStartingTorque()-750)<1e-8
+                && Math.abs(output.shaft().speed()-w.speed(wheel))<1e-12,"meter at CVT output");
         w.remove(ROOT); w.lockCvt(box,false); w.setCvtTarget(box,2);
         double energy=w.observe(wheel).orElseThrow().energyJ();
         check(energy>0,"spinning");

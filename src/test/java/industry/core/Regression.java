@@ -571,6 +571,10 @@ public final class Regression {
                 double v=w.speed(e.getKey());
                 energy+=.5*e.getValue().inertia()*v*v; loss+=e.getValue().drag()*v*v;
             }
+            var shifted=t.output(new Cvt(true,2,2,false));
+            near(shifted.shaft().requiredTorque(),t.shaft().requiredTorque()/2);
+            near(shifted.shaft().requiredTorque()*Math.abs(shifted.shaft().speed()),t.loadWatts());
+            near(shifted.loadWatts(),t.loadWatts());
             near(t.energyJ(),energy); near(t.lossWatts(),loss);
             check(w.ticks()==20 && w.read(ENTRY).orElseThrow().progress()==0,"observation mutated mill");
             w.tickInterlocked(java.util.Set.of(ENTRY),java.util.Set.of());

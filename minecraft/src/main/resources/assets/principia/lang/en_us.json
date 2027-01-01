@@ -1,4 +1,7 @@
 {
+  "item.principia.tachometer": "Tachometer",
+  "item.principia.torque_meter": "Torque Meter",
+  "item.principia.power_meter": "Power Meter",
   "block.principia.cvt": "Continuously Variable Transmission",
   "item.principia.cvt_plan": "CVT Test Bench Plan",
   "item.principia.mill_plan": "Rolling Mill Plan",

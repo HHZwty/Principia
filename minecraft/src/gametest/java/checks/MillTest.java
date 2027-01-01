@@ -963,6 +963,20 @@ public final class MillTest {
             String only=observe(h,level,roll,0,2);
             h.assertTrue(only.contains("RPM") && !only.contains("出口") && !only.contains("辊隙") && !only.contains("整链") && !only.contains("光面"),"Module isolation");
             h.assertTrue(observe(h,level,roll,0,0).isEmpty(),"Unfitted goggles emitted data");
+            try {
+                var held=Class.forName("principia.Meter").getDeclaredMethod("held",net.minecraft.world.entity.player.Player.class);
+                held.setAccessible(true);
+                var old=p.getMainHandItem();
+                String[] ids={"tachometer","torque_meter","power_meter"};
+                String[] units={"RPM","kN·m","kW"};
+                for(int i=0;i<ids.length;i++) {
+                    p.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,new ItemStack(item(ids[i])));
+                    String value=observe(h,level,roll,0,(int)held.invoke(null,p));
+                    h.assertTrue(value.contains(units[i]) && value.contains("测点") && value.contains("4 tick")
+                            && value.contains("估算")==(i!=0) && !value.contains("出口"),"Meter "+ids[i]+value);
+                }
+                p.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,old);
+            } catch(ReflectiveOperationException ex) { throw new IllegalStateException(ex); }
             equip(h,p);
             System.out.println("PRINCIPIA GOGGLES: module exchange, creative equip, diagnostics and packet round trips passed");
             // Isolate the belt fixture: the upper return pass just ejected a loose 10 mm

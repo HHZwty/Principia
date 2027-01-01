@@ -66,6 +66,8 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
     static Observation current(Player p,BlockPos at) {
         if (latest==null || viewer.get()!=p || p.tickCount-received>8 || !latest.target.equals(at)
                 || !p.level().dimension().location().equals(latest.dimension)) return null;
+        int meter=Meter.held(p);
+        if (meter!=0) return latest.mask==meter ? latest : null;
         var helmet=p.getItemBySlot(EquipmentSlot.HEAD);
         if (!helmet.is(Principia.GOGGLES.get())) return null;
         // Components are immutable. Re-read the four stacks only on an actual change.
@@ -73,10 +75,12 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
         if (contents!=knownContents) { knownContents=contents; knownMask=Goggles.mask(helmet); }
         return knownMask==latest.mask ? latest : null;
     }
+    static final int PERIOD=4;
     static void tick(PlayerTickEvent.Post event) {
-        if (!(event.getEntity() instanceof ServerPlayer p) || (p.tickCount+p.getId())%4!=0
+        if (!(event.getEntity() instanceof ServerPlayer p) || (p.tickCount+p.getId())%PERIOD!=0
                 || !p.isAlive() || p.isSpectator()) return;
-        int mask=Goggles.mask(p.getItemBySlot(EquipmentSlot.HEAD));
+        int mask=Meter.held(p);
+        if (mask==0) mask=Goggles.mask(p.getItemBySlot(EquipmentSlot.HEAD));
         if (mask==0 || !(p.pick(Math.min(6,p.blockInteractionRange()),1,false) instanceof BlockHitResult hit)
                 || hit.getType()!=HitResult.Type.BLOCK) return;
         var snapshot=sample(p.serverLevel(),hit,mask);
@@ -98,6 +102,10 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
         var rows=new ArrayList<Row>();
         Pos cause=w.holdCause(p);
         if (cause!=null) rows.add(new Row(ALERT,ChunkSafety.reason(level,cause),ChunkSafety.resident(level,cause)?"跨区块连接暂停":"邻区块未加载",8));
+        if (Meter.mode(mask)!=null) {
+            Meter.read(rows,Meter.mode(mask),w,p,part);
+            return new Observation(level.dimension().location(),at,mask,List.copyOf(rows),null,null);
+        }
         Direction rotation=null;
         boolean frame=b.type==ComponentType.FRAME;
         if (IDENTITY.in(mask)) {

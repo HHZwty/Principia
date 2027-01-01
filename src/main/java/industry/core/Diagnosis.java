@@ -16,7 +16,14 @@ public record Diagnosis(Workshop.Reading reading, double gapM, int expectedFirst
     }
 
     /** 同一刚性链的当前加工需求功率和阻尼损耗（W）、总动能（J）。不是该段轴上的扭矩或电机输入。 */
-    public record Train(Shaft shaft, double loadWatts, double lossWatts, double energyJ) {}
+    public record Train(Shaft shaft, double loadWatts, double lossWatts, double energyJ) {
+        /** Refer the same train to the output end of its sampled CVT. Power is invariant. */
+        public Train output(Cvt box) {
+            double ratio=box.ratio();
+            return new Train(new Shaft(shaft.position(),shaft.speed()*ratio,shaft.locked(),
+                    shaft.signedStartingTorque()/ratio,shaft.requiredTorque()/ratio),loadWatts,lossWatts,energyJ);
+        }
+    }
 
     /** Governing member and speed limit referred to this shaft; load is train-wide. */
     public record Rating(Pos limitingPart,double maxOmega,double speedFraction,double loadFraction,

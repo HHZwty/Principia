@@ -61,6 +61,7 @@ public final class Principia {
             PARTS.add(type.block);
             if (type!=ComponentType.DRIVE_BELT) ITEMS.registerSimpleBlockItem(type.block);
         }
+        for (Meter.Mode mode : Meter.Mode.values()) ITEMS.register(mode.id,() -> new Meter(mode));
         for (Goggles.Module m : Goggles.MODULES) m.item=ITEMS.registerSimpleItem(m.id);
         TABS.register("workshop", () -> CreativeModeTab.builder()
             .title(Component.translatable("tab.principia.workshop"))

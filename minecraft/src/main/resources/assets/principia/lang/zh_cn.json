@@ -1,4 +1,7 @@
 {
+  "item.principia.tachometer": "转速表",
+  "item.principia.torque_meter": "扭矩表",
+  "item.principia.power_meter": "功率计",
   "block.principia.cvt": "无级变速箱",
   "item.principia.cvt_plan": "无级变速试车台搭建图",
   "item.principia.mill_plan": "试验轧机搭建图",
