@@ -24,6 +24,7 @@ import net.neoforged.neoforge.event.tick.LevelTickEvent;
 /** Alpha boundary: one independent solver per chunk. Never load a chunk just to tick it. */
 final class FactoryData extends SavedData {
     private static final Factory<FactoryData> FACTORY = new Factory<>(FactoryData::new, FactoryData::load);
+    final Map<Workshop,LoadBench> profiles=new java.util.WeakHashMap<>();
     private final Map<Long,Workshop> cells = new HashMap<>();
     private final Map<Lane,MillControl> controls = new HashMap<>();
     // Only non-default switches need storage. A missing entry (including old saves) runs on auto.
@@ -131,6 +132,10 @@ final class FactoryData extends SavedData {
             LevelChunk chunk = level.getChunkSource().getChunkNow(cp.x,cp.z);
             if (chunk == null) continue;
             Workshop w = entry.getValue();
+            LoadBench profile=null;
+            if (w.hasBench()) profile=data.profiles.computeIfAbsent(w,key->new LoadBench());
+            else if (!data.profiles.isEmpty()) data.profiles.remove(w);
+            long start=profile==null ? 0 : System.nanoTime();
             var stopped=new HashSet<Lane>();
             var edges=new java.util.ArrayList<Pos>();
             // Reconcile after reload or external block edits; never interpret unload as removal.
@@ -156,7 +161,9 @@ final class FactoryData extends SavedData {
                 if (part.kind()==Kind.BELT || ((part.kind()==Kind.SHEAR || part.kind()==Kind.SHEAR_FEED) && data.canReceive(p)))
                     Conveyor.scan(level,w,p);
             });
+            long solveStart=profile==null ? 0 : System.nanoTime();
             w.tickInterlocked(stopped,reversed,(from,out,to,sign,piece) -> data.transfer(level,w,from,out,to,sign,piece));
+            long solveEnd=profile==null ? 0 : System.nanoTime();
             MillOutput.eject(level,w);
             data.setDirty();
             if (w.partsView().isEmpty() && w.pendingOutputs().isEmpty()) { iter.remove(); continue; }
@@ -167,6 +174,7 @@ final class FactoryData extends SavedData {
                         && chunk.getBlockEntity(at) instanceof Rotor rotor) rotor.publish(w.angle(p),w.speed(p),
                                 b.type.horizontalFeed() ? Conveyor.icon(w,p) : indicators.getOrDefault(p,0));
             }
+            if (profile!=null) profile.add(System.nanoTime()-start,solveEnd-solveStart);
         }
     }
 

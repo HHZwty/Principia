@@ -33,7 +33,7 @@ final class MillTool extends Item {
     @Override public void appendHoverText(ItemStack stack, TooltipContext context, java.util.List<Component> lines,
                                            net.minecraft.world.item.TooltipFlag flag) {
         if (mode==Mode.CVT_PLAN) {
-            lines.add(Component.literal("右键平地 · 3 × 1 · 西侧电机 → 无级变速箱 → 东侧飞轮"));
+            lines.add(Component.literal("右键平地 · 电机 → 变速箱 → 飞轮 · 潜行搭负载台"));
             lines.add(Component.literal("空手右键中间箱体调速 · 黄入青出 · 可输入 4/3").withStyle(net.minecraft.ChatFormatting.AQUA));
             return;
         }
@@ -205,11 +205,13 @@ final class MillTool extends Item {
                 say(player,"试车台需要东西三格空地，检查 %s。",at.toShortString()); return;
             }
         }
-        ComponentType[] line={MOTOR,CVT,FLYWHEEL};
+        boolean load=player.isShiftKeyDown();
+        ComponentType[] line={MOTOR,load ? FLYWHEEL : CVT,load ? LOAD_BENCH : FLYWHEEL};
         for (int i=0;i<line.length;i++) if (!level.setBlockAndUpdate(base.east(i-1),line[i].block.get().defaultBlockState())) {
             say(player,"搭建被阻止，请检查 %s。",base.east(i-1).toShortString()); return;
         }
-        say(player,"试车台已建好 · 空手右键中间的变速箱，试试 4/3，再看东侧飞轮。");
+        if (load) say(player,"负载台 · 空手点东侧制动器切换 0 / 20 / 60 kN·m，潜行点它查性能。");
+        else say(player,"试车台已建好 · 空手右键中间的变速箱，试试 4/3，再看东侧飞轮。");
     }
     private static void inspect(ServerLevel level, BlockPos p, Player player, BlockState state, Workshop w, Nip n) {
         MachineBlock b = (MachineBlock)state.getBlock();

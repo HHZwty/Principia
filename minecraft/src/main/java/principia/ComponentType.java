@@ -8,16 +8,17 @@ import net.neoforged.neoforge.registries.DeferredBlock;
 enum ComponentType {
     MOTOR, FRAME, BEARING, SHAFT, GEAR_20, GEAR_40, GEAR_60, FLYWHEEL, ROLL, BELT, MECHANICAL_SHEAR,
     SHEAR_FEED, KNIFE_ROTOR, FINE_GEAR_30, FINE_GEAR_60,
-    SMALL_PULLEY, PULLEY, LARGE_PULLEY, DRIVE_BELT, CVT;
+    SMALL_PULLEY, PULLEY, LARGE_PULLEY, DRIVE_BELT, CVT, LOAD_BENCH;
     DeferredBlock<MachineBlock> block;
     String id() { return name().toLowerCase(Locale.ROOT); }
     boolean pulley() { return this==SMALL_PULLEY || this==PULLEY || this==LARGE_PULLEY; }
     boolean cutter() { return this==MECHANICAL_SHEAR || this==SHEAR_FEED || this==KNIFE_ROTOR; }
     boolean horizontalFeed() { return this==BELT || this==MECHANICAL_SHEAR || this==SHEAR_FEED; }
-    boolean moving() { return this != CVT && this != DRIVE_BELT && this != FRAME && this != MOTOR && this != BEARING; }
+    boolean moving() { return this != LOAD_BENCH && this != CVT && this != DRIVE_BELT && this != FRAME && this != MOTOR && this != BEARING; }
     Part part(Axis axis, int setting) {
         return switch (this) {
             case FRAME -> Part.frame();
+            case LOAD_BENCH -> Part.loadBench(axis,setting==0 ? 0 : setting==1 ? 20000 : 60000);
             case MOTOR -> Part.motor(axis, 3, switch (setting) { case 1 -> 10000; case 2 -> 60000; default -> 40000; });
             case BEARING -> Part.bearing(axis);
             case SMALL_PULLEY, PULLEY, LARGE_PULLEY -> Part.pulley(axis==Axis.Y ? Axis.X : axis,

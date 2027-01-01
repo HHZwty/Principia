@@ -132,6 +132,18 @@ for i, lamp in enumerate(('signal','dim','boost')):
     box([5,7,-.05],[11,9,16.05],lamp); box([-.05,7,5],[16.05,9,11],lamp)
     cylinder(5,.15,15.85,'stripe'); box([5,0,5],[11,16,11],'iron'); finish(['motor','motor_low','motor_boost'][i])
 
+# Calibrated brake with exposed brass end rings and a three-state indicator band.
+for suffix,lamp in zip(('', '_low','_boost'),('signal','brass','boost')):
+    axle()
+    for y in (1,12): cylinder(6,y,y+3,'brass')
+    box([1,4,1],[15,12,15],'slate')
+    for y in (4.5,10.5): box([.6,y,.6],[15.4,y+1,15.4],'iron')
+    for i in range(1+('','_low','_boost').index(suffix)):
+        x=4+i*3
+        box([x,6.4,.8],[x+2,9.6,15.2],lamp)
+        box([.8,6.4,x],[15.2,9.6,x+2],lamp)
+    finish('load_bench'+suffix)
+
 # Grooved pulleys. Flanges leave the centre free for two open belt runs.
 for name,radius in [('small_pulley',2),('pulley',4),('large_pulley',6)]:
     box([6.6,0,6.6],[9.4,16,9.4],'iron')
@@ -190,7 +202,7 @@ box([2,2,2],[14,14,14],'teal'); box([3,3,3],[13,13,13],'dark')
 box([5,5,0],[11,11,1.5],'signal'); box([5,11,0],[11,13,3],'brass')
 box([4,4,5],[12,12,11],'iron'); finish('optical_processor')
 
-names={'tachometer':('转速表','Tachometer'),'torque_meter':('扭矩表','Torque Meter'),
+names={'load_bench':('机械负载台','Mechanical Load Bench'),'tachometer':('转速表','Tachometer'),'torque_meter':('扭矩表','Torque Meter'),
  'power_meter':('功率计','Power Meter'),'cvt':('无级变速箱','Continuously Variable Transmission'),
  'cvt_plan':('无级变速试车台搭建图','CVT Test Bench Plan'),
  'mill_plan':('试验轧机搭建图','Rolling Mill Plan'),'wrench':('观察扳手','Inspection Wrench'),
@@ -239,8 +251,8 @@ for name in names:
         variants={}
         for axis,transform in [('x',{'x':90,'y':90}),('y',{}),('z',{'x':90})]:
             if name in ('belt','mechanical_shear'): transform={'y':90} if axis=='z' else {}
-            for i,suffix in enumerate(('','_low','_boost') if name=='motor' else ('',)):
-                key='axis='+axis+(f',power_setting={i}' if name=='motor' else '')
+            for i,suffix in enumerate(('','_low','_boost') if name in ('motor','load_bench') else ('',)):
+                key='axis='+axis+(f',power_setting={i}' if name in ('motor','load_bench') else '')
                 if name=='cvt':
                     # Minecraft applies negative X, then negative Y rotations.
                     for positive,x in [('true',{'x':90,'y':0,'z':270}),('false',{'x':270,'y':180,'z':90})]:

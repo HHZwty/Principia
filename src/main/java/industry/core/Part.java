@@ -13,6 +13,11 @@ public record Part(Kind kind, Axis axis, double inertia, double drag, int teeth,
         this(kind,axis,inertia,drag,teeth,radius,targetSpeed,maxTorque,beltLinks,null);
     }
 
+    /** Constant resisting torque in N·m. The solver always opposes motion, including backdrive. */
+    public static Part loadBench(Axis axis,double torque) {
+        return new Part(Kind.LOAD_BENCH,axis,15,.2,0,0,0,torque);
+    }
+
     public static Part cvt(Axis axis, boolean positiveOutput) {
         return new Part(Kind.CVT,axis,8,.3,0,0,0,0,0,new Cvt(positiveOutput,1,1,false));
     }
@@ -64,7 +69,7 @@ public record Part(Kind kind, Axis axis, double inertia, double drag, int teeth,
             throw new IllegalArgumentException("活动部件需要正惯量，阻尼不得为负");
         }
         if (!Double.isFinite(targetSpeed) || !Double.isFinite(maxTorque) || maxTorque < 0
-                || (kind != Kind.MOTOR && (maxTorque != 0 || targetSpeed != 0))) {
+                || (kind != Kind.MOTOR && (kind != Kind.LOAD_BENCH && maxTorque != 0 || targetSpeed != 0))) {
             throw new IllegalArgumentException("无效的驱动参数");
         }
         boolean validTeeth = switch (kind) {
@@ -101,7 +106,7 @@ public record Part(Kind kind, Axis axis, double inertia, double drag, int teeth,
             case SHEAR, SHEAR_FEED -> 2.0 / radius;  // feed rolls
             case SMOOTH_ROLL, TOOTHED_ROLL -> 30.0 / radius;
             case CVT -> 240 / Math.max(1,cvt.ratio());
-            case MOTOR, SHAFT, BEARING -> 30.0 / .125;
+            case LOAD_BENCH, MOTOR, SHAFT, BEARING -> 30.0 / .125;
         };
     }
 

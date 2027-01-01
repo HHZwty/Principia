@@ -556,6 +556,33 @@ public final class Regression {
             check(out.location().equals(ENTRY.next(-1)) && w.speed(ROOT)<0,"reverse transport");
             near(out.piece().length(),2.5); near(out.piece().mass(),STOCK.mass());
         });
+        run("load-bench", () -> {
+            for(int sign:new int[]{1,-1}) {
+                var w=new Workshop();
+                Pos end=ROOT.offset(X,1);
+                w.place(ROOT,Part.motor(X,sign*3,40000));
+                w.place(end,Part.loadBench(X,0));
+                for(int i=0;i<20;i++) w.tickInterlocked();
+                double idle=sign*w.speed(end);
+                w.place(end,Part.loadBench(X,20000));
+                w.commit();
+                check(w.lastTouchedPositions()==0 && w.hasBench(),"load rebuilt drive");
+                near(sign*w.speed(end),idle);
+                for(int i=0;i<20;i++) w.tickInterlocked();
+                var loaded=w.observe(end).orElseThrow();
+                check(sign*w.speed(end)>0 && sign*w.speed(end)<idle,"resistance direction");
+                near(loaded.loadWatts(),20000*Math.abs(w.speed(end)));
+                w.place(end,Part.loadBench(X,60000));
+                for(int i=0;i<20;i++) w.tickInterlocked();
+                w=reload(w);
+                w.tickInterlocked();
+                near(w.speed(end),0);
+                near(w.observe(end).orElseThrow().shaft().requiredTorque(),60000);
+                near(w.observe(end).orElseThrow().loadWatts(),0);
+                w.remove(end); w.tickInterlocked();
+                check(!w.hasBench() && sign*w.speed(ROOT)>0,"phantom brake");
+            }
+        });
         run("train-observer", () -> {
             Workshop w=mill(); w.commit();
             Pos motor=ROOT.offset(X,-3),gear=ROOT.offset(X,-2);

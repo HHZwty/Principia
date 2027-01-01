@@ -63,7 +63,8 @@ class MachineBlock extends RotatedPillarBlock implements EntityBlock {
     @Override protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos p, Player player, BlockHitResult hit) {
         if (!player.getMainHandItem().isEmpty()) return InteractionResult.PASS;
         if (level instanceof ServerLevel server) {
-            if (type==ComponentType.CVT) CvtMenu.open(server,p,player);
+            if (type==ComponentType.LOAD_BENCH) LoadBench.use(server,p,state,player);
+            else if (type==ComponentType.CVT) CvtMenu.open(server,p,player);
             else if (type.pulley() || type==ComponentType.DRIVE_BELT)
                 MillTool.say(player,"用传动皮带依次点两个带轮，重复操作可拆带。这里不输送物料。");
             else if (type == ComponentType.ROLL && !player.isShiftKeyDown()) MillMenu.open(server,p,player,hit.getLocation());

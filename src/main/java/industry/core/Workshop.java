@@ -110,6 +110,9 @@ public final class Workshop {
         }
     }
 
+    private final Map<Pos,Double> benchLoads=new LinkedHashMap<>();
+    public boolean hasBench() { return !benchLoads.isEmpty(); }
+
     private final Map<Pos, Double> torques = new LinkedHashMap<>();
     private final List<Output> outputs = new ArrayList<>();
     private final Map<Bin, Long> residues = new HashMap<>();
@@ -315,6 +318,12 @@ public final class Workshop {
             Part part = entry.getValue();
             Part old = part == null ? parts.remove(pos) : parts.put(pos,part);
             if (Objects.equals(old,part)) continue;
+            if (part!=null && part.kind()==Kind.LOAD_BENCH) {
+                benchLoads.put(pos,part.maxTorque());
+                // Switching only the brake setting leaves inertia, phase and topology intact.
+                if (old!=null && old.kind()==Kind.LOAD_BENCH && old.axis()==part.axis()
+                        && old.inertia()==part.inertia() && old.drag()==part.drag()) continue;
+            } else if (old!=null && old.kind()==Kind.LOAD_BENCH) benchLoads.remove(pos);
             if (part!=null && part.cvt()!=null) trackShift(pos,part.cvt());
             else if (old!=null && old.cvt()!=null) shifting.remove(pos);
             if ((old == null && isolatedFrame(pos,part)) || (part == null && isolatedFrame(pos,old))) continue;
@@ -474,7 +483,7 @@ public final class Workshop {
 
     /** Observe a committed rigid train without advancing time or changing any station. */
     public Optional<Diagnosis.Train> observe(Pos p) {
-        Map<Pos,Double> loads = new LinkedHashMap<>();
+        Map<Pos,Double> loads = new LinkedHashMap<>(benchLoads);
         for (Station station : stations.values()) station.describeLoad(loads);
         return drive.observe(p,loads);
     }
@@ -483,7 +492,7 @@ public final class Workshop {
     public Optional<Diagnosis> diagnose(Lane lane) {
         Station station = stations.get(lane);
         if (station == null) return Optional.empty();
-        Map<Pos,Double> loads = new LinkedHashMap<>();
+        Map<Pos,Double> loads = new LinkedHashMap<>(benchLoads);
         for (Station other : stations.values()) other.describeLoad(loads);
         return Optional.of(station.diagnose(parts,drive,loads));
     }
@@ -657,7 +666,7 @@ public final class Workshop {
         if (current == null || current.nip == null || current.occupied() || current.reserved()) return Optional.empty();
         Station trial = new Station(current.nip);
         if (!trial.setGapM(current.gapM()) || !trial.insert(input, current.nip.feedSign())) return Optional.empty();
-        Map<Pos,Double> loads = new LinkedHashMap<>();
+        Map<Pos,Double> loads = new LinkedHashMap<>(benchLoads);
         for (Station station : stations.values()) station.describeLoad(loads);
         trial.describeLoad(loads);
         return Optional.of(drive.inspect(current.nip.a().start(), loads));
@@ -678,6 +687,7 @@ public final class Workshop {
     private void tick(Timings timing,Transfer transfer,boolean safety) {
         long start = timing == null ? 0 : System.nanoTime();
         torques.clear();
+        if (!benchLoads.isEmpty()) torques.putAll(benchLoads);
         if (!held.isEmpty()) {
             held.keySet().forEach(drive::brake);
             Transfer external=transfer;

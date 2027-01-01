@@ -119,6 +119,7 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
         boolean frame=b.type==ComponentType.FRAME;
         if (IDENTITY.in(mask)) {
             String spec=switch (b.type) {
+                case LOAD_BENCH -> fmt("负载台 · %.0f kN·m",part.maxTorque()/1000);
                 case MOTOR -> fmt("创造动力源 · %.0f kN·m",part.maxTorque()/1000);
                 case ROLL -> fmt("光面轧辊 · Ø%.0f mm",part.radius()*2000);
                 case GEAR_20,GEAR_40,GEAR_60 -> part.teeth()+" 齿齿轮";

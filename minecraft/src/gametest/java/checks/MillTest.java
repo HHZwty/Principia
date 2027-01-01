@@ -130,6 +130,55 @@ public final class MillTest {
             p.gameMode.useItemOn(p,p.serverLevel(),p.getMainHandItem(),InteractionHand.MAIN_HAND,hit);
         }
     }
+    private static String benchStats(ServerLevel level,BlockPos pos) {
+        try {
+            var data=Class.forName("principia.FactoryData");
+            var of=data.getDeclaredMethod("of",ServerLevel.class);
+            var lookup=data.getDeclaredMethod("lookup",BlockPos.class);
+            var profiles=data.getDeclaredField("profiles");
+            of.setAccessible(true); lookup.setAccessible(true); profiles.setAccessible(true);
+            var factory=of.invoke(null,level);
+            var profile=((java.util.Map<?,?>)profiles.get(factory)).get(lookup.invoke(factory,pos));
+            var summary=profile.getClass().getDeclaredMethod("summary");
+            summary.setAccessible(true);
+            return (String)summary.invoke(profile);
+        } catch (ReflectiveOperationException ex) { throw new IllegalStateException(ex); }
+    }
+
+    @GameTest(template="empty",templateNamespace="principia_test",timeoutTicks=160)
+    public static void loadBench(GameTestHelper h) {
+        var level=h.getLevel();
+        var p=h.makeMockServerPlayerInLevel();
+        p.setGameMode(GameType.CREATIVE);
+        var site=h.absolutePos(new BlockPos(7,4,7));
+        var cp=new ChunkPos(site);
+        var hub=new BlockPos(Math.clamp(site.getX(),cp.getMinBlockX()+1,cp.getMaxBlockX()-1),site.getY(),site.getZ());
+        var brake=hub.east();
+        p.setPos(hub.getX()+.5,hub.getY(),hub.getZ()-3.5);
+        level.setBlockAndUpdate(hub.below(),Blocks.STONE.defaultBlockState());
+        use(p,hub.below(),"cvt_plan",true);
+        double[] omega=new double[4];
+        for(int i=0;i<4;i++) {
+            int phase=i;
+            h.runAtTickTime(30*(i+1),()->{
+                omega[phase]=shaftSpeed(level,brake);
+                String text=observe(h,level,brake,0,129);
+                String value=new String[]{"0.00","20.00","60.00","0.00"}[phase];
+                h.assertTrue(text.contains("本轴折算 "+value+" kN·m"),"Wrong bench setting "+text);
+                if (phase<3) use(p,brake,null,false);
+                else {
+                    use(p,brake,null,true);
+                    String stats=benchStats(level,brake);
+                    System.out.println("PRINCIPIA BENCH "+java.util.Arrays.toString(omega)+" "+stats);
+                    h.assertTrue(omega[0]>omega[1] && omega[1]>0 && omega[2]==0 && omega[3]>omega[1]
+                            && stats.contains("100 刻"),"Load cycle or profiler failed");
+                    for(var at:java.util.List.of(hub.west(),hub,brake,hub.below())) level.removeBlock(at,false);
+                    h.succeed();
+                }
+            });
+        }
+    }
+
     @GameTest(template="empty",templateNamespace="principia_test",timeoutTicks=60)
     public static void opticalTelemetry(GameTestHelper h) {
         var level=h.getLevel();

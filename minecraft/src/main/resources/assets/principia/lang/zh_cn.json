@@ -1,4 +1,5 @@
 {
+  "block.principia.load_bench": "机械负载台",
   "item.principia.tachometer": "转速表",
   "item.principia.torque_meter": "扭矩表",
   "item.principia.power_meter": "功率计",
