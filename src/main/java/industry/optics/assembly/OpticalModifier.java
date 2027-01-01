@@ -7,9 +7,14 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
-/** 可安装到粗胚槽位上的小原件：占地 footprint + 只作用于指定构件种类的编译效果。 */
+/** 可安装到粗胚槽位上的小原件：占地 footprint、编译效果，以及边缘接口需求和提供。 */
 public record OpticalModifier(String id, int width, int height,
-                              Set<OpticalPart.Kind> allowedKinds, List<Effect> effects) {
+                              Set<OpticalPart.Kind> allowedKinds, List<Effect> effects,
+                              List<InterfaceRequirement> requires,
+                              List<InterfaceProvision> provides,
+                              List<InterfaceTransfer> transfers) {
+    public static final int MAX_INTERFACE_DECLARATIONS = 64;
+
     public OpticalModifier {
         if (id == null || id.isBlank()) throw new IllegalArgumentException("小原件需要非空 id");
         if (width < 1 || height < 1 || width > OpticalBlank.MAX_GRID || height > OpticalBlank.MAX_GRID) {
@@ -20,7 +25,37 @@ public record OpticalModifier(String id, int width, int height,
         if (allowedKinds.isEmpty()) throw new IllegalArgumentException("小原件至少要声明一个允许的粗胚种类");
         Objects.requireNonNull(effects, "effects");
         effects = List.copyOf(effects);
-        if (effects.isEmpty()) throw new IllegalArgumentException("小原件至少需要一个效果");
+        Objects.requireNonNull(requires, "requires");
+        requires = List.copyOf(requires);
+        Objects.requireNonNull(provides, "provides");
+        provides = List.copyOf(provides);
+        Objects.requireNonNull(transfers, "transfers");
+        transfers = List.copyOf(transfers);
+        if (requires.size() > MAX_INTERFACE_DECLARATIONS || provides.size() > MAX_INTERFACE_DECLARATIONS
+                || transfers.size() > MAX_INTERFACE_DECLARATIONS) {
+            throw new IllegalArgumentException("小原件接口需求/提供/转换数量超过上限 " + MAX_INTERFACE_DECLARATIONS);
+        }
+        if (effects.isEmpty() && requires.isEmpty() && provides.isEmpty() && transfers.isEmpty()) {
+            throw new IllegalArgumentException("小原件至少需要一个效果或接口声明");
+        }
+        java.util.Set<String> requiredRoles = new java.util.HashSet<>();
+        for (InterfaceRequirement requirement : requires) {
+            if (!requiredRoles.add(requirement.role())) {
+                throw new IllegalArgumentException("小原件接口需求 role 重复: " + requirement.role());
+            }
+        }
+        java.util.Set<String> providedRoles = new java.util.HashSet<>();
+        for (InterfaceProvision provision : provides) {
+            if (!providedRoles.add(provision.role())) {
+                throw new IllegalArgumentException("小原件接口提供 role 重复: " + provision.role());
+            }
+        }
+    }
+
+    /** 不声明边缘接口的旧式小原件。 */
+    public OpticalModifier(String id, int width, int height,
+                           Set<OpticalPart.Kind> allowedKinds, List<Effect> effects) {
+        this(id, width, height, allowedKinds, effects, List.of(), List.of(), List.of());
     }
 
     /** 编译到最终构件时执行的效果；效果在装配时一次性求值，运行时不再检查内部构造。 */

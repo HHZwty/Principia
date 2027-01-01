@@ -79,5 +79,6 @@
   "item.principia.optical_modifier_capacity_medium": "Medium Process Core",
   "item.principia.optical_modifier_capacity_heavy": "Heavy Process Core",
   "item.principia.optical_modifier_uv_emitter": "UV Emitter Core",
-  "item.principia.optical_modifier_cosine_modulator": "Cosine Modulator"
+  "item.principia.optical_modifier_cosine_modulator": "Cosine Modulator",
+  "item.principia.optical_modifier_photoelectric_core": "Photoelectric Core"
 }

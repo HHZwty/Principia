@@ -1,10 +1,19 @@
 package industry.optics;
 
 import industry.optics.assembly.CompiledOpticalPart;
+import industry.optics.assembly.OpticalBlank;
+import industry.optics.assembly.EdgeSocket;
 import industry.optics.assembly.OpticalAssemblies;
 import industry.optics.assembly.OpticalAssembly;
 import industry.optics.assembly.OpticalModifier;
 import industry.optics.assembly.OpticalAssemblyIO;
+import industry.optics.assembly.InterfaceDirection;
+import industry.optics.assembly.InterfaceDomain;
+import industry.optics.assembly.InterfacePort;
+import industry.optics.assembly.InterfaceProvision;
+import industry.optics.assembly.InterfaceRequirement;
+import industry.optics.assembly.InterfaceTransfer;
+import industry.optics.assembly.EdgeSide;
 import industry.optics.assembly.OpticalConstruction;
 import industry.optics.assembly.ResponseModulation;
 import java.util.List;
@@ -215,6 +224,137 @@ public final class OpticalAssemblyRegression {
                             new OpticalConstruction.PlacedModule("missing", 0, 0)), 3, 3)),
                     "unknown modifier in construction");
         });
+        run("edge-interfaces", () -> {
+            CompiledOpticalPart compiled = OpticalAssemblies.assemble("sensor_blank", List.of(
+                    new OpticalAssembly.Placement(OpticalAssemblies.modifier("photoelectric_core"), 0, 0)))
+                    .compile(POS_X, null);
+            check(compiled.interfaces().size() == 4, "interface count " + compiled.interfaces());
+            InterfacePort opticalIn = port(compiled, "optical_in");
+            check(opticalIn.domain() == InterfaceDomain.OPTICAL
+                    && opticalIn.direction() == InterfaceDirection.INPUT
+                    && opticalIn.socketId().equals("W0") && opticalIn.side() == EdgeSide.WEST, "optical input");
+            InterfacePort powerIn = port(compiled, "power_in");
+            check(powerIn.domain() == InterfaceDomain.POWER
+                    && powerIn.direction() == InterfaceDirection.INPUT
+                    && powerIn.socketId().equals("N0") && powerIn.side() == EdgeSide.NORTH, "power input");
+            InterfacePort electricalOut = port(compiled, "electrical_out");
+            check(electricalOut.domain() == InterfaceDomain.ELECTRICAL
+                    && electricalOut.direction() == InterfaceDirection.OUTPUT
+                    && electricalOut.socketId().equals("S0") && electricalOut.side() == EdgeSide.SOUTH, "electrical output");
+            check(compiled.transfers().size() == 1, "transfer count");
+            InterfaceTransfer transfer = compiled.transfers().get(0);
+            check(transfer.kind().equals("optical_to_electrical")
+                    && transfer.inputRoles().equals(List.of("optical_in"))
+                    && transfer.outputRoles().equals(List.of("electrical_out"))
+                    && "power_in".equals(transfer.energyRole())
+                    && java.lang.Math.abs(transfer.efficiency() - 0.7) < 1e-9, "transfer descriptor");
+            check(compiled.construction().bindings().size() == 4, "bindings count");
+            check(compiled.construction().bindings().stream().anyMatch(binding ->
+                    binding.role().equals("electrical_out") && binding.socketId().equals("S0")
+                            && binding.source().equals("photoelectric_core")), "electrical binding");
+            try {
+                CompiledOpticalPart decoded = OpticalAssemblyIO.decode(OpticalAssemblyIO.encode(compiled));
+                check(decoded.interfaces().equals(compiled.interfaces()), "decoded interfaces");
+                check(decoded.transfers().equals(compiled.transfers()), "decoded transfers");
+                check(decoded.construction().bindings().equals(compiled.construction().bindings()),
+                        "decoded bindings");
+            } catch (java.io.IOException failure) {
+                throw new AssertionError(failure);
+            }
+            expectReject(() -> OpticalAssemblies.assemble("lens_blank", List.of(
+                    new OpticalAssembly.Placement(new OpticalModifier("needs_socket", 1, 1,
+                            Set.of(OpticalPart.Kind.LENS), List.of(),
+                            List.of(new InterfaceRequirement("optical_in", InterfaceDomain.OPTICAL,
+                                    InterfaceDirection.INPUT, 1)),
+                            List.of(new InterfaceProvision("power_in", InterfaceDomain.POWER,
+                                    InterfaceDirection.INPUT, 1, EdgeSide.NORTH)),
+                            List.of()), 0, 0))).compile(POS_X, null), "no free socket");
+            expectReject(() -> OpticalAssemblies.assemble("sensor_blank", List.of(
+                    new OpticalAssembly.Placement(new OpticalModifier("missing_req", 1, 1,
+                            Set.of(OpticalPart.Kind.SENSOR), List.of(),
+                            List.of(new InterfaceRequirement("missing_in", InterfaceDomain.OPTICAL,
+                                    InterfaceDirection.INPUT, 1)),
+                            List.of(), List.of()), 0, 0))).compile(POS_X, null), "missing requirement");
+            expectReject(() -> OpticalAssemblies.assemble("sensor_blank", List.of(
+                    new OpticalAssembly.Placement(OpticalAssemblies.modifier("photoelectric_core"), 0, 0),
+                    new OpticalAssembly.Placement(new OpticalModifier("duplicate", 1, 1,
+                            Set.of(OpticalPart.Kind.SENSOR), List.of(),
+                            List.of(), List.of(new InterfaceProvision("power_in", InterfaceDomain.POWER,
+                                    InterfaceDirection.INPUT, 1, EdgeSide.NORTH)), List.of()), 0, 2)))
+                    .compile(POS_X, null), "duplicate role");
+            expectReject(() -> OpticalAssemblies.assemble("sensor_blank", List.of(
+                    new OpticalAssembly.Placement(new OpticalModifier("bad_transfer", 1, 1,
+                            Set.of(OpticalPart.Kind.SENSOR), List.of(),
+                            List.of(), List.of(),
+                            List.of(new InterfaceTransfer("bad", "test", List.of("optical_in"),
+                                    List.of("missing_out"), "power_in", 1, "linear"))), 0, 0)))
+                    .compile(POS_X, null), "transfer unknown role");
+        });
+        run("legacy-v1-snapshot", () -> {
+            CompiledOpticalPart compiled = OpticalAssemblies.assemble("filter_blank", List.of())
+                    .compile(POS_X, null);
+            try {
+                java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+                try (java.io.DataOutputStream out = new java.io.DataOutputStream(bytes)) {
+                    out.writeInt(1);
+                    out.writeInt(1);
+                    out.writeInt(compiled.part().kind().ordinal());
+                    out.writeInt(compiled.part().face().ordinal());
+                    out.writeInt(-1);
+                    out.writeDouble(compiled.part().coefficient());
+                    for (int band = 0; band < Spectrum.BANDS; band++) {
+                        out.writeDouble(compiled.part().response().band(band));
+                    }
+                    for (int band = 0; band < Spectrum.BANDS; band++) {
+                        out.writeDouble(compiled.part().emission().band(band));
+                    }
+                    out.writeDouble(compiled.part().heatCapacityJPerK());
+                    out.writeInt(compiled.part().samplePeriodTicks());
+                    out.writeBoolean(false);
+                    out.writeDouble(compiled.part().beamRadiusM());
+                    out.writeInt(compiled.modulations().size());
+                    for (var modulation : compiled.modulations()) {
+                        for (int band = 0; band < Spectrum.BANDS; band++) {
+                            out.writeDouble(modulation.amplitude().band(band));
+                        }
+                        out.writeInt(modulation.periodTicks());
+                        out.writeInt(modulation.phaseTicks());
+                    }
+                    out.writeUTF(compiled.construction().blankId());
+                    out.writeInt(compiled.construction().gridWidth());
+                    out.writeInt(compiled.construction().gridHeight());
+                    out.writeInt(compiled.construction().modules().size());
+                }
+                CompiledOpticalPart old = OpticalAssemblyIO.decode(bytes.toByteArray());
+                check(old.part().equals(compiled.part()), "v1 part");
+                check(old.interfaces().isEmpty() && old.transfers().isEmpty(), "v1 no interfaces");
+                check(old.construction().bindings().isEmpty(), "v1 no bindings");
+                check(old.compilerVersion() == 1, "v1 compiler version");
+            } catch (java.io.IOException failure) {
+                throw new AssertionError(failure);
+            }
+        });
+        run("interface-invariants", () -> {
+            expectReject(() -> new OpticalBlank("dupe", OpticalPart.Kind.LENS, 3, 3,
+                    1, Spectrum.fill(0.9), Spectrum.ZERO, 0, 0, null, 0,
+                    List.of(new EdgeSocket("W0", EdgeSide.WEST, 0, Set.of(InterfaceDomain.OPTICAL), 1),
+                            new EdgeSocket("W1", EdgeSide.WEST, 0, Set.of(InterfaceDomain.OPTICAL), 1)),
+                    List.of()), "duplicate socket coordinate");
+            CompiledOpticalPart compiled = OpticalAssemblies.assemble("sensor_blank", List.of(
+                    new OpticalAssembly.Placement(OpticalAssemblies.modifier("photoelectric_core"), 0, 0)))
+                    .compile(POS_X, null);
+            OpticalConstruction construction = compiled.construction();
+            OpticalConstruction swapped = new OpticalConstruction(construction.blankId(),
+                    construction.modules(), construction.gridWidth(), construction.gridHeight(),
+                    List.of(new OpticalConstruction.PortBinding("optical_in", "S0", "blank"),
+                            new OpticalConstruction.PortBinding("optical_out", "E0", "blank"),
+                            new OpticalConstruction.PortBinding("power_in", "N0", "photoelectric_core"),
+                            new OpticalConstruction.PortBinding("electrical_out", "W0", "photoelectric_core")));
+            expectReject(() -> OpticalAssemblies.reconstruct(swapped), "binding drift on reconstruct");
+            expectReject(() -> new CompiledOpticalPart(compiled.part(), compiled.modulations(),
+                    compiled.interfaces(), compiled.transfers(), swapped, compiled.compilerVersion()),
+                    "binding mismatch in compiled part");
+        });
         run("compiled-rejects-invalid", () -> {
             OpticalModifier overUnity = new OpticalModifier("over", 1, 1,
                     Set.of(OpticalPart.Kind.FILTER),
@@ -252,6 +392,12 @@ public final class OpticalAssemblyRegression {
 
     private static void check(boolean condition, String message) {
         if (!condition) throw new AssertionError(message);
+    }
+
+
+    private static InterfacePort port(CompiledOpticalPart compiled, String role) {
+        return compiled.interfaces().stream().filter(port -> port.role().equals(role))
+                .findFirst().orElseThrow(() -> new AssertionError("missing interface " + role));
     }
 
     private static void expectReject(Runnable action, String label) {

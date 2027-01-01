@@ -6,8 +6,10 @@ import industry.optics.OpticalPart;
 import industry.optics.Spectrum;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * 粗胚 + 槽位网格上的小原件组合。结果在编译后成为黑盒构件；
@@ -52,18 +54,93 @@ public record OpticalAssembly(OpticalBlank blank, List<Placement> placements) {
         placements = List.copyOf(sorted);
     }
 
+    private record Resolution(List<InterfacePort> interfaces, List<InterfaceTransfer> transfers,
+                              List<OpticalConstruction.PortBinding> bindings) {}
+
+    /** 解析固定接口与小原件在空闲边缘插槽上提供的接口；插槽不占内部格子。 */
+    private Resolution resolveInterfaces() {
+        List<InterfacePort> ports = new ArrayList<>();
+        List<OpticalConstruction.PortBinding> bindings = new ArrayList<>();
+        Set<String> roles = new HashSet<>();
+        Set<String> occupied = new HashSet<>();
+        for (InterfacePort port : blank.basePorts()) {
+            if (!roles.add(port.role())) {
+                throw new IllegalArgumentException("粗胚固定接口 role 重复: " + port.role());
+            }
+            if (!occupied.add(port.socketId())) {
+                throw new IllegalArgumentException("粗胚多个固定接口占用同一插槽: " + port.socketId());
+            }
+            ports.add(port);
+            bindings.add(new OpticalConstruction.PortBinding(port.role(), port.socketId(), "blank"));
+        }
+        List<InterfaceTransfer> transfers = new ArrayList<>();
+        for (Placement placement : placements) {
+            OpticalModifier modifier = placement.modifier();
+            for (InterfaceProvision provision : modifier.provides()) {
+                if (!roles.add(provision.role())) {
+                    throw new IllegalArgumentException("接口 role 重复: " + provision.role());
+                }
+                EdgeSocket chosen = null;
+                for (EdgeSocket socket : blank.edgeSockets()) {
+                    if (occupied.contains(socket.id())) continue;
+                    if (provision.preferredSide() != null && socket.side() != provision.preferredSide()) continue;
+                    if (!socket.accepts(provision.domain(), provision.grade())) continue;
+                    chosen = socket;
+                    break;
+                }
+                if (chosen == null) {
+                    throw new IllegalArgumentException("小原件 " + modifier.id() + " 的接口 "
+                            + provision.role() + " 找不到可用边缘插槽");
+                }
+                occupied.add(chosen.id());
+                ports.add(new InterfacePort(provision.role(), provision.domain(), provision.direction(),
+                        provision.grade(), chosen.id(), chosen.side(), chosen.offset()));
+                bindings.add(new OpticalConstruction.PortBinding(provision.role(), chosen.id(), modifier.id()));
+            }
+            for (InterfaceTransfer transfer : modifier.transfers()) {
+                for (InterfaceTransfer existing : transfers) {
+                    if (existing.id().equals(transfer.id())) {
+                        throw new IllegalArgumentException("转换 id 重复: " + transfer.id());
+                    }
+                }
+                transfers.add(transfer);
+            }
+        }
+        for (Placement placement : placements) {
+            for (InterfaceRequirement requirement : placement.modifier().requires()) {
+                InterfacePort match = ports.stream()
+                        .filter(port -> port.role().equals(requirement.role()))
+                        .findFirst().orElse(null);
+                if (match == null) {
+                    throw new IllegalArgumentException("小原件 " + placement.modifier().id()
+                            + " 需要接口 " + requirement.role() + "，但没有可用提供");
+                }
+                if (!requirement.matches(match)) {
+                    throw new IllegalArgumentException("小原件 " + placement.modifier().id()
+                            + " 的接口需求 " + requirement.role() + " 与现有接口不匹配");
+                }
+            }
+        }
+        return new Resolution(List.copyOf(ports), List.copyOf(transfers), List.copyOf(bindings));
+    }
+
     public OpticalConstruction construction() {
+        return construction(resolveInterfaces().bindings());
+    }
+
+    private OpticalConstruction construction(List<OpticalConstruction.PortBinding> bindings) {
         List<OpticalConstruction.PlacedModule> modules = new ArrayList<>();
         for (Placement placement : placements) {
             modules.add(new OpticalConstruction.PlacedModule(
                     placement.modifier().id(), placement.x(), placement.y()));
         }
         return new OpticalConstruction(blank.id(), List.copyOf(modules),
-                blank.gridWidth(), blank.gridHeight());
+                blank.gridWidth(), blank.gridHeight(), bindings);
     }
 
     /** 按指定朝向编译为可放入光路求解器的黑盒构件。 */
     public CompiledOpticalPart compile(Facing face, Facing turn) {
+        Resolution resolution = resolveInterfaces();
         OpticalPart base = blank.basePart(face, turn);
         double coefficient = base.coefficient();
         Spectrum response = base.response();
@@ -122,7 +199,7 @@ public record OpticalAssembly(OpticalBlank blank, List<Placement> placements) {
         }
         OpticalPart part = new OpticalPart(base.kind(), face, turn, coefficient, response, emission,
                 heatCapacity, samplePeriod, capability, beamRadius);
-        return new CompiledOpticalPart(part, List.copyOf(modulations), construction(),
-                OpticalAssemblies.COMPILER_VERSION);
+        return new CompiledOpticalPart(part, List.copyOf(modulations), resolution.interfaces(),
+                resolution.transfers(), construction(resolution.bindings()), OpticalAssemblies.COMPILER_VERSION);
     }
 }

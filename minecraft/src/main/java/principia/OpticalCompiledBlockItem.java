@@ -1,6 +1,8 @@
 package principia;
 
 import industry.optics.assembly.CompiledOpticalPart;
+import industry.optics.assembly.InterfacePort;
+import industry.optics.assembly.InterfaceTransfer;
 import industry.optics.assembly.OpticalConstruction;
 import java.util.List;
 import net.minecraft.network.chat.Component;
@@ -30,9 +32,21 @@ final class OpticalCompiledBlockItem extends BlockItem {
                 lines.add(Component.literal("  " + OpticalAssemblyText.modifierName(module.modifierId())
                         + " @" + module.x() + "," + module.y()).withStyle(net.minecraft.ChatFormatting.GRAY));
             }
+            for (OpticalConstruction.PortBinding binding : construction.bindings()) {
+                lines.add(Component.literal("  绑定 " + OpticalAssemblyText.bindingText(binding))
+                        .withStyle(net.minecraft.ChatFormatting.GRAY));
+            }
         }
         CompiledOpticalPart compiled = stored.compiled();
         if (compiled != null) {
+            for (InterfacePort port : compiled.interfaces()) {
+                lines.add(Component.literal("接口 " + OpticalAssemblyText.portText(port))
+                        .withStyle(net.minecraft.ChatFormatting.AQUA));
+            }
+            for (InterfaceTransfer transfer : compiled.transfers()) {
+                lines.add(Component.literal("转换 " + OpticalAssemblyText.transferText(transfer))
+                        .withStyle(net.minecraft.ChatFormatting.AQUA));
+            }
             lines.add(Component.literal(OpticalAssemblyText.propertyLine(compiled.part()))
                     .withStyle(net.minecraft.ChatFormatting.AQUA));
             if (compiled.dynamic()) {

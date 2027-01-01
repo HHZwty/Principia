@@ -1,6 +1,11 @@
 package principia;
 
 import industry.optics.assembly.CompiledOpticalPart;
+import industry.optics.assembly.EdgeSocket;
+import industry.optics.assembly.InterfaceDomain;
+import industry.optics.assembly.InterfacePort;
+import industry.optics.assembly.InterfaceProvision;
+import industry.optics.assembly.InterfaceRequirement;
 import industry.optics.assembly.OpticalAssemblies;
 import industry.optics.assembly.OpticalAssembly;
 import industry.optics.assembly.OpticalBlank;
@@ -8,7 +13,11 @@ import industry.optics.assembly.OpticalConstruction;
 import industry.optics.assembly.OpticalModifier;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
@@ -144,41 +153,114 @@ final class OpticalAssemblyMenu extends AbstractContainerMenu {
         }
     }
 
+    private List<OpticalAssemblyPanel.SocketView> socketViews(OpticalBlank blank,
+            OpticalConstruction construction, CompiledOpticalPart compiled, OpticalModifier selected) {
+        List<InterfacePort> ports = compiled != null ? compiled.interfaces() : blank.basePorts();
+        Map<String, InterfacePort> baseBySocket = new HashMap<>();
+        for (InterfacePort port : blank.basePorts()) baseBySocket.put(port.socketId(), port);
+        Set<String> boundSockets = new HashSet<>();
+        for (OpticalConstruction.PortBinding binding : construction.bindings()) {
+            if (!"blank".equals(binding.source())) boundSockets.add(binding.socketId());
+        }
+        if (compiled != null) {
+            for (InterfacePort port : compiled.interfaces()) boundSockets.add(port.socketId());
+        }
+        List<OpticalAssemblyPanel.SocketView> sockets = new ArrayList<>();
+        for (EdgeSocket socket : blank.edgeSockets()) {
+            InterfacePort boundPort = baseBySocket.get(socket.id());
+            if (boundPort == null && compiled != null) {
+                boundPort = compiled.interfaces().stream()
+                        .filter(port -> port.socketId().equals(socket.id()))
+                        .findFirst().orElse(null);
+            }
+            boolean base = baseBySocket.containsKey(socket.id());
+            String state = base ? "base" : boundSockets.contains(socket.id()) ? "bound" : "free";
+            boolean highlight = false;
+            for (InterfaceRequirement requirement : selected.requires()) {
+                for (InterfacePort port : ports) {
+                    if (port.socketId().equals(socket.id()) && requirement.matches(port)) {
+                        highlight = true;
+                        break;
+                    }
+                }
+                if (highlight) break;
+            }
+            if (!highlight) {
+                for (InterfaceProvision provision : selected.provides()) {
+                    boolean alreadyBoundHere = ports.stream().anyMatch(port ->
+                            port.role().equals(provision.role()) && port.socketId().equals(socket.id()));
+                    boolean roleBoundElsewhere = ports.stream()
+                            .anyMatch(port -> port.role().equals(provision.role()) && !port.socketId().equals(socket.id()));
+                    if (alreadyBoundHere) {
+                        highlight = true;
+                        break;
+                    }
+                    boolean sideMatches = provision.preferredSide() == null
+                            || provision.preferredSide() == socket.side();
+                    if (!roleBoundElsewhere && sideMatches && socket.accepts(provision.domain(), provision.grade())
+                            && !base && !boundSockets.contains(socket.id())) {
+                        highlight = true;
+                        break;
+                    }
+                }
+            }
+            StringBuilder accepts = new StringBuilder();
+            for (InterfaceDomain domain : InterfaceDomain.values()) {
+                if (!socket.accepts().contains(domain)) continue;
+                if (accepts.length() > 0) accepts.append('/');
+                accepts.append(OpticalAssemblyText.domainName(domain));
+            }
+            sockets.add(new OpticalAssemblyPanel.SocketView(socket.id(), socket.side().ordinal(),
+                    socket.offset(), socket.grade(), accepts.toString(), state, highlight));
+        }
+        return sockets;
+    }
+
     private void sendPanel() {
         if (server == null) return;
         OpticalBlank blank = blank();
         OpticalModifier selected = modifier();
         OpticalConstruction construction = construction();
+        OpticalAssembly assembly = null;
         CompiledOpticalPart compiled = null;
         boolean valid = false;
         String compileError = null;
         try {
-            OpticalAssembly assembly = OpticalAssemblies.reconstruct(construction);
+            assembly = OpticalAssemblies.reconstruct(construction);
             compiled = assembly.compile(OpticalAssemblies.defaultFace(blank),
                     OpticalAssemblies.defaultTurn(blank));
             construction = compiled.construction();
             valid = true;
         } catch (RuntimeException failure) {
             compileError = failure.getMessage() == null ? "编译失败" : failure.getMessage();
+            if (assembly != null) {
+                try {
+                    construction = assembly.construction();
+                } catch (RuntimeException ignored) {
+                    // 接口解析本身就失败时保留当前槽位记录，错误消息会显示在预览中。
+                }
+            }
         }
-        List<String> lines = new ArrayList<>();
-        lines.add("当前小原件: " + OpticalAssemblyText.modifierName(selected.id())
-                + " · 占地 " + selected.width() + "×" + selected.height());
-        lines.addAll(OpticalAssemblyText.preview(construction, compiled));
+        List<String> previewLines = new ArrayList<>();
+        previewLines.addAll(OpticalAssemblyText.modifierInterfaceLines(selected));
+        previewLines.addAll(OpticalAssemblyText.preview(construction, compiled));
+        if (previewLines.size() > 80) previewLines = new ArrayList<>(previewLines.subList(0, 80));
+        List<String> lines = new ArrayList<>(previewLines);
         if (compileError != null) lines.add("编译错误: " + compileError);
         if (!message.isEmpty()) lines.add("状态: " + message);
-        if (lines.size() > 60) lines = new ArrayList<>(lines.subList(0, 60));
+        if (lines.size() > 92) lines = new ArrayList<>(lines.subList(0, 92));
         for (int i = 0; i < lines.size(); i++) {
-            if (lines.get(i).length() > 150) lines.set(i, lines.get(i).substring(0, 149) + "…");
+            if (lines.get(i).length() > 160) lines.set(i, lines.get(i).substring(0, 159) + "…");
         }
         List<OpticalAssemblyPanel.Entry> entries = new ArrayList<>();
         for (OpticalConstruction.PlacedModule module : construction.modules()) {
             entries.add(new OpticalAssemblyPanel.Entry(module.modifierId(), module.x(), module.y()));
         }
+        List<OpticalAssemblyPanel.SocketView> sockets = socketViews(blank, construction, compiled, selected);
         OpticalAssemblyPanel panel = new OpticalAssemblyPanel(containerId, blankIndex, modifierIndex,
                 blanks.size(), modifiers.size(), blank.id(), selected.id(),
-                blank.gridWidth(), blank.gridHeight(), List.copyOf(entries), List.copyOf(lines),
-                message, valid);
+                blank.gridWidth(), blank.gridHeight(), List.copyOf(entries), List.copyOf(sockets),
+                List.copyOf(lines), message, valid);
         if (inv.player instanceof ServerPlayer player) PacketDistributor.sendToPlayer(player, panel);
         dirty = false;
         lastSent = server.getGameTime();

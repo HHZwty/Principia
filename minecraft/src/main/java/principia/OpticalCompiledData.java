@@ -43,6 +43,15 @@ final class OpticalCompiledData {
             modules.add(entry);
         }
         tag.put("modules", modules);
+        ListTag bindings = new ListTag();
+        for (OpticalConstruction.PortBinding binding : construction.bindings()) {
+            CompoundTag entry = new CompoundTag();
+            entry.putString("role", binding.role());
+            entry.putString("socket", binding.socketId());
+            entry.putString("source", binding.source());
+            bindings.add(entry);
+        }
+        tag.put("bindings", bindings);
         return tag;
     }
 
@@ -57,8 +66,15 @@ final class OpticalCompiledData {
                 modules.add(new OpticalConstruction.PlacedModule(entry.getString("id"),
                         entry.getInt("x"), entry.getInt("y")));
             }
+            List<OpticalConstruction.PortBinding> bindings = new ArrayList<>();
+            ListTag bindingList = tag.getList("bindings", Tag.TAG_COMPOUND);
+            for (int i = 0; i < bindingList.size(); i++) {
+                CompoundTag entry = bindingList.getCompound(i);
+                bindings.add(new OpticalConstruction.PortBinding(entry.getString("role"),
+                        entry.getString("socket"), entry.getString("source")));
+            }
             return new OpticalConstruction(tag.getString("blank"), modules,
-                    tag.getInt("width"), tag.getInt("height"));
+                    tag.getInt("width"), tag.getInt("height"), bindings);
         } catch (IllegalArgumentException invalid) {
             throw new IOException("构件构造记录无效", invalid);
         }

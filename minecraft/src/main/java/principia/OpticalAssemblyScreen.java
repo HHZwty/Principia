@@ -1,5 +1,6 @@
 package principia;
 
+import industry.optics.assembly.EdgeSide;
 import industry.optics.assembly.OpticalModifier;
 import java.util.ArrayList;
 import java.util.List;
@@ -17,8 +18,9 @@ import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
 @EventBusSubscriber(modid = Principia.ID, value = Dist.CLIENT)
 final class OpticalAssemblyScreen extends AbstractContainerScreen<OpticalAssemblyMenu> {
     private static final int WHITE = 0xffedf6f4, DIM = 0xffa4b9c4, TEAL = 0xff71ece3, BRASS = 0xffffbd66;
-    private static final int GRID_X = 14, GRID_Y = 66, CELL = 18;
-    private static final int PREVIEW_X = 104, PREVIEW_Y = 64, PREVIEW_W = 284, PREVIEW_H = 126;
+    private static final int GRID_X = 18, GRID_Y = 78, CELL = 18;
+    private static final int SOCKET_W = 14, SOCKET_H = 12;
+    private static final int PREVIEW_X = 108, PREVIEW_Y = 64, PREVIEW_W = 280, PREVIEW_H = 132;
     private OpticalAssemblyPanel panel;
     private Button blankPrev, blankNext, modifierPrev, modifierNext, addButton, clearButton, compileButton;
 
@@ -96,7 +98,7 @@ final class OpticalAssemblyScreen extends AbstractContainerScreen<OpticalAssembl
         g.fill(x + PREVIEW_X, y + PREVIEW_Y, x + PREVIEW_X + PREVIEW_W, y + PREVIEW_Y + 1, 0xff344855);
         g.fill(x + PREVIEW_X, y + PREVIEW_Y + PREVIEW_H - 1, x + PREVIEW_X + PREVIEW_W,
                 y + PREVIEW_Y + PREVIEW_H, 0xff344855);
-        g.fill(x + 10, y + 194, x + 390, y + 195, 0xff344855);
+        g.fill(x + 10, y + 196, x + 390, y + 197, 0xff344855);
     }
 
     private void text(GuiGraphics g, String value, int x, int y, int color, int width) {
@@ -122,6 +124,59 @@ final class OpticalAssemblyScreen extends AbstractContainerScreen<OpticalAssembl
     private static int palette(int index) {
         int[] colors = {0xff3b7d87, 0xff8a6a3d, 0xff5b648f, 0xff7b4d77, 0xff3f7651, 0xff8b4e4e, 0xff4d6f8a};
         return colors[Math.floorMod(index, colors.length)];
+    }
+
+    private void drawSockets(GuiGraphics g, OpticalAssemblyPanel current) {
+        for (OpticalAssemblyPanel.SocketView socket : current.sockets()) {
+            EdgeSide side = EdgeSide.values()[Math.floorMod(socket.side(), EdgeSide.values().length)];
+            int x;
+            int y;
+            switch (side) {
+                case NORTH -> {
+                    x = GRID_X + socket.offset() * CELL + (CELL - SOCKET_W) / 2;
+                    y = GRID_Y - SOCKET_H - 2;
+                }
+                case SOUTH -> {
+                    x = GRID_X + socket.offset() * CELL + (CELL - SOCKET_W) / 2;
+                    y = GRID_Y + current.gridHeight() * CELL + 2;
+                }
+                case WEST -> {
+                    x = GRID_X - SOCKET_W - 2;
+                    y = GRID_Y + socket.offset() * CELL + (CELL - SOCKET_H) / 2;
+                }
+                default -> {
+                    x = GRID_X + current.gridWidth() * CELL + 2;
+                    y = GRID_Y + socket.offset() * CELL + (CELL - SOCKET_H) / 2;
+                }
+            }
+            int fill;
+            int border;
+            int label;
+            switch (socket.state()) {
+                case "base" -> {
+                    fill = 0xff214e58;
+                    border = 0xff71ece3;
+                    label = 0xffb9f7f2;
+                }
+                case "bound" -> {
+                    fill = 0xff254b33;
+                    border = 0xff7bd88f;
+                    label = 0xffc9f5d4;
+                }
+                default -> {
+                    fill = 0xff1f2c35;
+                    border = 0xff51626d;
+                    label = DIM;
+                }
+            }
+            int edge = socket.highlight() ? BRASS : border;
+            g.fill(x, y, x + SOCKET_W, y + SOCKET_H, fill);
+            g.fill(x, y, x + SOCKET_W, y + 1, edge);
+            g.fill(x, y + SOCKET_H - 1, x + SOCKET_W, y + SOCKET_H, edge);
+            g.fill(x, y, x + 1, y + SOCKET_H, edge);
+            g.fill(x + SOCKET_W - 1, y, x + SOCKET_W, y + SOCKET_H, edge);
+            text(g, socket.id(), x + 1, y + 2, socket.highlight() ? BRASS : label, SOCKET_W - 1);
+        }
     }
 
     @Override
@@ -160,8 +215,9 @@ final class OpticalAssemblyScreen extends AbstractContainerScreen<OpticalAssembl
             String label = OpticalAssemblyText.modifierName(entry.modifierId());
             text(g, label, x + 2, y + 3, WHITE, w - 4);
         }
-        text(g, "点击空格放入", 14, 146, DIM, 84);
-        text(g, "点击原件取下", 14, 158, DIM, 84);
+        drawSockets(g, current);
+        text(g, "点击空格放入", 14, 170, DIM, 88);
+        text(g, "点击原件取下", 14, 182, DIM, 88);
 
         int y = PREVIEW_Y + 4;
         for (String line : current.lines()) {

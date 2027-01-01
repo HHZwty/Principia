@@ -13,13 +13,15 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 已编译构件的二进制快照：保存构造记录和编译结果本身，读取时不需要重新查目录或重算。
- * 这样即使以后改了小原件规则，也可以选择继续使用旧的已编译结果。
+ * 已编译构件的二进制快照：保存构造记录（含接口绑定）和编译结果本身（含边缘接口与转换描述），
+ * 读取时不需要重新查目录或重算。格式版本 2 读取时兼容 v1 旧快照（无边缘接口）。
  */
 public final class OpticalAssemblyIO {
-    public static final int FORMAT_VERSION = 1;
+    public static final int FORMAT_VERSION = 2;
     private static final int MAX_MODULES = 256;
     private static final int MAX_MODULATIONS = 64;
+    private static final int MAX_PORTS = 64;
+    private static final int MAX_TRANSFERS = 64;
     private static final int MAX_ID_LENGTH = 128;
 
     private OpticalAssemblyIO() {
@@ -62,6 +64,35 @@ public final class OpticalAssemblyIO {
                 out.writeInt(module.x());
                 out.writeInt(module.y());
             }
+            out.writeInt(compiled.interfaces().size());
+            for (InterfacePort port : compiled.interfaces()) {
+                writeString(out, port.role());
+                out.writeInt(port.domain().ordinal());
+                out.writeInt(port.direction().ordinal());
+                out.writeInt(port.grade());
+                writeString(out, port.socketId());
+                out.writeInt(port.side().ordinal());
+                out.writeInt(port.offset());
+            }
+            out.writeInt(compiled.transfers().size());
+            for (InterfaceTransfer transfer : compiled.transfers()) {
+                writeString(out, transfer.id());
+                writeString(out, transfer.kind());
+                out.writeInt(transfer.inputRoles().size());
+                for (String role : transfer.inputRoles()) writeString(out, role);
+                out.writeInt(transfer.outputRoles().size());
+                for (String role : transfer.outputRoles()) writeString(out, role);
+                out.writeBoolean(transfer.energyRole() != null);
+                if (transfer.energyRole() != null) writeString(out, transfer.energyRole());
+                out.writeDouble(transfer.efficiency());
+                writeString(out, transfer.function());
+            }
+            out.writeInt(construction.bindings().size());
+            for (OpticalConstruction.PortBinding binding : construction.bindings()) {
+                writeString(out, binding.role());
+                writeString(out, binding.socketId());
+                writeString(out, binding.source());
+            }
         }
         return bytes.toByteArray();
     }
@@ -69,7 +100,9 @@ public final class OpticalAssemblyIO {
     public static CompiledOpticalPart decode(byte[] data) throws IOException {
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(data))) {
             int format = in.readInt();
-            if (format != FORMAT_VERSION) throw new IOException("不支持的构件快照版本: " + format);
+            if (format != 1 && format != FORMAT_VERSION) {
+                throw new IOException("不支持的构件快照版本: " + format);
+            }
             int compilerVersion = in.readInt();
             int kindOrdinal = in.readInt();
             OpticalPart.Kind[] kinds = OpticalPart.Kind.values();
@@ -104,15 +137,64 @@ public final class OpticalAssemblyIO {
             for (int i = 0; i < moduleCount; i++) {
                 modules.add(new OpticalConstruction.PlacedModule(readString(in), in.readInt(), in.readInt()));
             }
+            List<InterfacePort> interfaces = new ArrayList<>();
+            List<InterfaceTransfer> transfers = new ArrayList<>();
+            List<OpticalConstruction.PortBinding> bindings = new ArrayList<>();
+            if (format == FORMAT_VERSION) {
+                int interfaceCount = in.readInt();
+                if (interfaceCount < 0 || interfaceCount > MAX_PORTS) throw new IOException("接口数量无效");
+                for (int i = 0; i < interfaceCount; i++) {
+                    String role = readString(in);
+                    InterfaceDomain domain = enumValue(InterfaceDomain.values(), in.readInt(), "接口域");
+                    InterfaceDirection direction = enumValue(InterfaceDirection.values(), in.readInt(), "接口方向");
+                    int grade = in.readInt();
+                    String socketId = readString(in);
+                    EdgeSide side = enumValue(EdgeSide.values(), in.readInt(), "边缘");
+                    int offset = in.readInt();
+                    interfaces.add(new InterfacePort(role, domain, direction, grade, socketId, side, offset));
+                }
+                int transferCount = in.readInt();
+                if (transferCount < 0 || transferCount > MAX_TRANSFERS) throw new IOException("转换数量无效");
+                for (int i = 0; i < transferCount; i++) {
+                    String id = readString(in);
+                    String kind = readString(in);
+                    int inputCount = readCount(in, MAX_PORTS);
+                    List<String> inputs = new ArrayList<>(inputCount);
+                    for (int j = 0; j < inputCount; j++) inputs.add(readString(in));
+                    int outputCount = readCount(in, MAX_PORTS);
+                    List<String> outputs = new ArrayList<>(outputCount);
+                    for (int j = 0; j < outputCount; j++) outputs.add(readString(in));
+                    String energyRole = in.readBoolean() ? readString(in) : null;
+                    double efficiency = in.readDouble();
+                    String function = readString(in);
+                    transfers.add(new InterfaceTransfer(id, kind, inputs, outputs, energyRole, efficiency, function));
+                }
+                int bindingCount = in.readInt();
+                if (bindingCount < 0 || bindingCount > MAX_PORTS) throw new IOException("接口绑定数量无效");
+                for (int i = 0; i < bindingCount; i++) {
+                    bindings.add(new OpticalConstruction.PortBinding(readString(in), readString(in), readString(in)));
+                }
+            }
             if (in.available() != 0) throw new IOException("构件快照有多余数据");
             OpticalPart part = new OpticalPart(kinds[kindOrdinal], face, turn, coefficient, response,
                     emission, heat, period, capability, beamRadius);
             OpticalConstruction construction = new OpticalConstruction(blankId, modules,
-                    gridWidth, gridHeight);
-            return new CompiledOpticalPart(part, modulations, construction, compilerVersion);
+                    gridWidth, gridHeight, bindings);
+            return new CompiledOpticalPart(part, modulations, interfaces, transfers, construction, compilerVersion);
         } catch (IllegalArgumentException invalid) {
             throw new IOException("构件快照数据无效", invalid);
         }
+    }
+
+    private static int readCount(DataInputStream in, int max) throws IOException {
+        int count = in.readInt();
+        if (count < 0 || count > max) throw new IOException("快照列表数量无效");
+        return count;
+    }
+
+    private static <T> T enumValue(T[] values, int ordinal, String label) throws IOException {
+        if (ordinal < 0 || ordinal >= values.length) throw new IOException(label + "无效");
+        return values[ordinal];
     }
 
     private static void writeFacing(DataOutputStream out, Facing facing) throws IOException {

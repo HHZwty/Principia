@@ -79,5 +79,6 @@
   "item.principia.optical_modifier_capacity_medium": "中级工艺头芯",
   "item.principia.optical_modifier_capacity_heavy": "重型工艺头芯",
   "item.principia.optical_modifier_uv_emitter": "UV发射芯",
-  "item.principia.optical_modifier_cosine_modulator": "余弦调制层"
+  "item.principia.optical_modifier_cosine_modulator": "余弦调制层",
+  "item.principia.optical_modifier_photoelectric_core": "光电转换芯"
 }

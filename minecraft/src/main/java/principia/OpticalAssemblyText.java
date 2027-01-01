@@ -3,6 +3,14 @@ package principia;
 import industry.optics.OpticalPart;
 import industry.optics.Spectrum;
 import industry.optics.assembly.CompiledOpticalPart;
+import industry.optics.assembly.EdgeSide;
+import industry.optics.assembly.EdgeSocket;
+import industry.optics.assembly.InterfaceDirection;
+import industry.optics.assembly.InterfaceDomain;
+import industry.optics.assembly.InterfacePort;
+import industry.optics.assembly.InterfaceProvision;
+import industry.optics.assembly.InterfaceRequirement;
+import industry.optics.assembly.InterfaceTransfer;
 import industry.optics.assembly.OpticalAssemblies;
 import industry.optics.assembly.OpticalBlank;
 import industry.optics.assembly.OpticalConstruction;
@@ -49,6 +57,7 @@ final class OpticalAssemblyText {
             case "capacity_heavy" -> "重型工艺头芯";
             case "uv_emitter" -> "UV发射芯";
             case "cosine_modulator" -> "余弦调制层";
+            case "photoelectric_core" -> "光电转换芯";
             default -> id;
         };
     }
@@ -59,6 +68,39 @@ final class OpticalAssemblyText {
 
     static String itemIdForModifier(String modifierId) {
         return "optical_modifier_" + modifierId;
+    }
+
+    static String domainName(InterfaceDomain domain) {
+        return switch (domain) {
+            case OPTICAL -> "光";
+            case ELECTRICAL -> "电";
+            case MECHANICAL -> "机";
+            case POWER -> "源";
+            case THERMAL -> "热";
+            case SIGNAL -> "信";
+        };
+    }
+
+    static String directionName(InterfaceDirection direction) {
+        return switch (direction) {
+            case INPUT -> "入";
+            case OUTPUT -> "出";
+            case BIDIRECTIONAL -> "双";
+        };
+    }
+
+    static String sideName(EdgeSide side) {
+        return switch (side) {
+            case NORTH -> "北";
+            case EAST -> "东";
+            case SOUTH -> "南";
+            case WEST -> "西";
+        };
+    }
+
+    static String sourceName(String source) {
+        if ("blank".equals(source)) return "粗胚";
+        return modifierName(source);
     }
 
     static String bands(Spectrum spectrum) {
@@ -101,12 +143,111 @@ final class OpticalAssemblyText {
         return max;
     }
 
+    static String portText(InterfacePort port) {
+        return port.role() + "[" + domainName(port.domain()) + "/" + directionName(port.direction())
+                + "/" + port.grade() + "级 @" + sideName(port.side()) + " " + port.socketId() + "]";
+    }
+
+    static String requirementText(InterfaceRequirement requirement) {
+        return requirement.role() + "[" + domainName(requirement.domain()) + "/"
+                + directionName(requirement.direction()) + "/≥" + requirement.minGrade() + "级]";
+    }
+
+    static String provisionText(InterfaceProvision provision) {
+        return provision.role() + "[" + domainName(provision.domain()) + "/"
+                + directionName(provision.direction()) + "/" + provision.grade() + "级"
+                + (provision.preferredSide() == null ? "" : " · 优先" + sideName(provision.preferredSide()))
+                + "]";
+    }
+
+    static String edgeSocketText(EdgeSocket socket) {
+        StringBuilder accepts = new StringBuilder();
+        for (InterfaceDomain domain : InterfaceDomain.values()) {
+            if (!socket.accepts().contains(domain)) continue;
+            if (accepts.length() > 0) accepts.append('/');
+            accepts.append(domainName(domain));
+        }
+        return socket.id() + "[" + accepts + "/" + socket.grade() + "级]";
+    }
+
+    static String transferText(InterfaceTransfer transfer) {
+        return transfer.kind() + " (" + String.join(",", transfer.inputRoles()) + "→"
+                + String.join(",", transfer.outputRoles()) + ")"
+                + (transfer.energyRole() == null ? "" : " · 能量 " + transfer.energyRole())
+                + String.format(Locale.ROOT, " · 效率 %.0f%%", transfer.efficiency() * 100)
+                + " · " + transfer.function();
+    }
+
+    static String bindingText(OpticalConstruction.PortBinding binding) {
+        return binding.role() + "@" + binding.socketId() + "←" + sourceName(binding.source());
+    }
+
+    /** 当前选中/目录中小原件的边缘接口需求与提供；没有边缘接口时返回空列表。 */
+    static List<String> modifierRequirementLines(OpticalModifier modifier) {
+        List<String> lines = new ArrayList<>();
+        if (!modifier.requires().isEmpty()) {
+            StringBuilder builder = new StringBuilder("需要接口: ");
+            for (int i = 0; i < modifier.requires().size(); i++) {
+                if (i > 0) builder.append("; ");
+                builder.append(requirementText(modifier.requires().get(i)));
+            }
+            lines.add(builder.toString());
+        }
+        if (!modifier.provides().isEmpty()) {
+            StringBuilder builder = new StringBuilder("提供接口: ");
+            for (int i = 0; i < modifier.provides().size(); i++) {
+                if (i > 0) builder.append("; ");
+                builder.append(provisionText(modifier.provides().get(i)));
+            }
+            lines.add(builder.toString());
+        }
+        return lines;
+    }
+
+    /** 目录物品提示用：需求、提供与转换声明。 */
+    static List<String> modifierInterfaceLines(OpticalModifier modifier) {
+        List<String> lines = new ArrayList<>(modifierRequirementLines(modifier));
+        for (InterfaceTransfer transfer : modifier.transfers()) {
+            lines.add("转换: " + transferText(transfer));
+        }
+        return lines;
+    }
+
+    static List<String> compiledInterfaceLines(CompiledOpticalPart compiled) {
+        List<String> lines = new ArrayList<>();
+        for (InterfacePort port : compiled.interfaces()) {
+            lines.add("接口: " + portText(port));
+        }
+        for (InterfaceTransfer transfer : compiled.transfers()) {
+            lines.add("转换: " + transferText(transfer));
+        }
+        return lines;
+    }
+
     static List<String> preview(OpticalConstruction construction, CompiledOpticalPart compiled) {
         List<String> lines = new ArrayList<>();
         OpticalBlank blank = OpticalAssemblies.blank(construction.blankId());
         lines.add("粗胚: " + blankName(blank.id()) + " · 网格 " + construction.gridWidth()
-                + "×" + construction.gridHeight());
-        lines.add("已装小原件: " + construction.modules().size() + " 件");
+                + "×" + construction.gridHeight() + " · 已装 " + construction.modules().size() + " 件");
+        if (!blank.edgeSockets().isEmpty()) {
+            java.util.Map<String, String> boundRoles = new java.util.HashMap<>();
+            for (InterfacePort port : blank.basePorts()) boundRoles.put(port.socketId(), port.role());
+            for (OpticalConstruction.PortBinding binding : construction.bindings()) {
+                boundRoles.put(binding.socketId(), binding.role());
+            }
+            if (compiled != null) {
+                for (InterfacePort port : compiled.interfaces()) boundRoles.put(port.socketId(), port.role());
+            }
+            StringBuilder sockets = new StringBuilder("边缘插槽: ");
+            for (int i = 0; i < blank.edgeSockets().size(); i++) {
+                if (i > 0) sockets.append("; ");
+                EdgeSocket socket = blank.edgeSockets().get(i);
+                String role = boundRoles.get(socket.id());
+                sockets.append(socket.id()).append('=').append(role == null ? "空闲" : role)
+                        .append(' ').append(edgeSocketText(socket));
+            }
+            lines.add(sockets.toString());
+        }
         for (int i = 0; i < construction.modules().size(); i++) {
             OpticalConstruction.PlacedModule module = construction.modules().get(i);
             OpticalModifier modifier = OpticalAssemblies.modifier(module.modifierId());
@@ -114,20 +255,34 @@ final class OpticalAssemblyText {
                     + "  " + modifier.width() + "×" + modifier.height()
                     + " @(" + module.x() + "," + module.y() + ")");
         }
-        lines.add("构造记录: " + construction.blankId() + " ["
-                + construction.modules().stream()
-                .map(m -> m.modifierId() + "@" + m.x() + "," + m.y())
-                .reduce((a, b) -> a + ", " + b).orElse("") + "]");
-        if (compiled != null) {
-            OpticalPart part = compiled.part();
-            lines.add("编译结果: " + OpticalData.kindName(part.kind()));
-            lines.add("  " + propertyLine(part));
-            if (compiled.dynamic()) {
-                lines.add("  周期性质: " + compiled.modulations().size() + " 层（稳态按平均响应）");
+        if (!construction.bindings().isEmpty()) {
+            StringBuilder bindings = new StringBuilder("接口绑定: ");
+            for (int i = 0; i < construction.bindings().size(); i++) {
+                if (i > 0) bindings.append("; ");
+                bindings.append(bindingText(construction.bindings().get(i)));
             }
-            lines.add("  编译器版本: v" + compiled.compilerVersion());
+            lines.add(bindings.toString());
+        }
+        if (compiled != null) {
+            if (!compiled.interfaces().isEmpty()) {
+                StringBuilder interfaces = new StringBuilder("接口: ");
+                for (int i = 0; i < compiled.interfaces().size(); i++) {
+                    if (i > 0) interfaces.append("; ");
+                    interfaces.append(portText(compiled.interfaces().get(i)));
+                }
+                lines.add(interfaces.toString());
+            }
+            for (InterfaceTransfer transfer : compiled.transfers()) {
+                lines.add("转换: " + transferText(transfer));
+            }
+            OpticalPart part = compiled.part();
+            lines.add("结果: " + OpticalData.kindName(part.kind()) + " · " + propertyLine(part)
+                    + " · v" + compiled.compilerVersion());
+            if (compiled.dynamic()) {
+                lines.add("周期性质: " + compiled.modulations().size() + " 层（稳态按平均响应）");
+            }
         } else {
-            lines.add("编译结果: 无效（请调整小原件布置）");
+            lines.add("编译结果: 无效（请调整小原件或边缘插槽）");
         }
         return lines;
     }

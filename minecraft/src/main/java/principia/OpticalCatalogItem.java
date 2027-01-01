@@ -1,6 +1,8 @@
 package principia;
 
 import industry.optics.OpticalPart;
+import industry.optics.assembly.EdgeSocket;
+import industry.optics.assembly.InterfacePort;
 import industry.optics.assembly.OpticalAssemblies;
 import industry.optics.assembly.OpticalBlank;
 import industry.optics.assembly.OpticalModifier;
@@ -29,6 +31,22 @@ final class OpticalCatalogItem extends Item {
         if (category == Category.BLANK) {
             OpticalBlank blank = OpticalAssemblies.blank(catalogId);
             lines.add(Component.literal("机械加工粗胚 · 槽位网格 " + blank.gridWidth() + "×" + blank.gridHeight()));
+            if (!blank.basePorts().isEmpty()) {
+                StringBuilder ports = new StringBuilder("固定接口: ");
+                for (int i = 0; i < blank.basePorts().size(); i++) {
+                    if (i > 0) ports.append("; ");
+                    ports.append(OpticalAssemblyText.portText(blank.basePorts().get(i)));
+                }
+                lines.add(Component.literal(ports.toString()).withStyle(net.minecraft.ChatFormatting.GRAY));
+            }
+            if (!blank.edgeSockets().isEmpty()) {
+                StringBuilder sockets = new StringBuilder("边缘插槽: ");
+                for (int i = 0; i < blank.edgeSockets().size(); i++) {
+                    if (i > 0) sockets.append("; ");
+                    sockets.append(OpticalAssemblyText.edgeSocketText(blank.edgeSockets().get(i)));
+                }
+                lines.add(Component.literal(sockets.toString()).withStyle(net.minecraft.ChatFormatting.GRAY));
+            }
             lines.add(Component.literal("在光学装配台中选择并安装小原件").withStyle(net.minecraft.ChatFormatting.AQUA));
         } else {
             OpticalModifier modifier = OpticalAssemblies.modifier(catalogId);
@@ -39,6 +57,9 @@ final class OpticalCatalogItem extends Item {
                 allowed.append(OpticalData.kindName(kind));
             }
             lines.add(Component.literal("适用: " + allowed).withStyle(net.minecraft.ChatFormatting.GRAY));
+            for (String interfaceLine : OpticalAssemblyText.modifierInterfaceLines(modifier)) {
+                lines.add(Component.literal(interfaceLine).withStyle(net.minecraft.ChatFormatting.AQUA));
+            }
         }
     }
 }
