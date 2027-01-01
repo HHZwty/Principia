@@ -674,24 +674,50 @@ public final class OpticalWorld {
                 spots.getOrDefault(pos, 0.0)));
     }
 
-    /** 观察断点标记在“某构件的某个出射面”对应的连接上；只影响展示，不影响求解。 */
-    public boolean isBreakpoint(Pos pos, Facing face) {
-        return breakpoints.contains(new OutKey(pos, face));
+    /** 观察断点属于构件之间的连接；两个方向中的任一接口被标记，整条连接都视为断开。 */
+    private boolean connectionBroken(Node node) {
+        if (breakpoints.contains(new OutKey(node.pos, node.face))) return true;
+        if (node.target == null || !node.accepted) return false;
+        for (Node other : nodes) {
+            if (other.pos.equals(node.target) && other.target != null && other.accepted
+                    && other.target.equals(node.pos)
+                    && breakpoints.contains(new OutKey(other.pos, other.face))) return true;
+        }
+        return false;
     }
 
-    /** 设置或取消观察断点；必须指向一条当前有效且被目标接受的连接。 */
-    public boolean setBreakpoint(Pos pos, Facing face, boolean enabled) {
-        commit();
-        boolean valid = false;
+    /** 观察断点只影响展示；同一连接两端接口会同时报告为断点。 */
+    public boolean isBreakpoint(Pos pos, Facing face) {
+        if (breakpoints.contains(new OutKey(pos, face))) return true;
         for (Node node : nodes) {
             if (node.pos.equals(pos) && node.face == face && node.target != null && node.accepted) {
-                valid = true;
+                return connectionBroken(node);
+            }
+        }
+        return false;
+    }
+
+    /** 设置或取消一条构件间连接的观察断点；从任一端接口操作都会作用于同一条连接。 */
+    public boolean setBreakpoint(Pos pos, Facing face, boolean enabled) {
+        commit();
+        Node found = null;
+        for (Node node : nodes) {
+            if (node.pos.equals(pos) && node.face == face && node.target != null && node.accepted) {
+                found = node;
                 break;
             }
         }
-        if (!valid) return false;
-        if (enabled) breakpoints.add(new OutKey(pos, face));
-        else breakpoints.remove(new OutKey(pos, face));
+        if (found == null) return false;
+        if (enabled) {
+            if (!connectionBroken(found)) breakpoints.add(new OutKey(pos, face));
+        } else {
+            for (Node node : nodes) {
+                if (node.target == null || !node.accepted) continue;
+                boolean samePair = (node.pos.equals(found.pos) && node.target.equals(found.target))
+                        || (node.pos.equals(found.target) && node.target.equals(found.pos));
+                if (samePair) breakpoints.remove(new OutKey(node.pos, node.face));
+            }
+        }
         return true;
     }
 
@@ -708,7 +734,7 @@ public final class OpticalWorld {
         Map<Pos, List<Pos>> adjacency = new HashMap<>();
         for (Node node : nodes) {
             if (node.target == null || !node.accepted) continue;
-            if (breakpoints.contains(new OutKey(node.pos, node.face))) continue;
+            if (connectionBroken(node)) continue;
             adjacency.computeIfAbsent(node.pos, key -> new ArrayList<>()).add(node.target);
             adjacency.computeIfAbsent(node.target, key -> new ArrayList<>()).add(node.pos);
         }
@@ -747,7 +773,7 @@ public final class OpticalWorld {
             boolean accepted = node.target != null && node.accepted;
             boolean toInside = accepted && visited.contains(node.target);
             Spectrum flux = i < nodeFlux.length ? spectrum(nodeFlux[i]) : Spectrum.ZERO;
-            boolean broken = breakpoints.contains(new OutKey(node.pos, node.face));
+            boolean broken = connectionBroken(node);
             if (fromInside) {
                 Outcome outcome = node.target == null ? Outcome.ESCAPED
                         : node.accepted ? Outcome.TRANSMITTED : Outcome.BLOCKED;

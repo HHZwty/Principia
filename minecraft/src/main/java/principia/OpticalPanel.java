@@ -270,15 +270,28 @@ record OpticalPanel(int containerId, BlockPos anchor, int fullState, int segment
                     linkIndex, pendingLinks.contains(linkIndex)));
             linkIndex++;
         }
-        List<LinkRow> boundaries = new ArrayList<>();
+        // 一条构件连接可能有两个方向；面板把同一对构件之间的断点合并成一行，任一端都可取消。
+        java.util.Map<String, LinkRow> merged = new java.util.LinkedHashMap<>();
         int boundaryIndex = 0;
         for (OpticalWorld.Boundary boundary : segment.boundaries()) {
-            boundaries.add(new LinkRow(OpticalData.block(boundary.from()), boundary.direction().ordinal(),
-                    Optional.of(OpticalData.block(boundary.target())), 0, boundary.flux().total(),
-                    OpticalWorld.Outcome.TRANSMITTED.ordinal(), true, boundaryIndex,
-                    pendingBoundaries.contains(boundaryIndex)));
+            BlockPos from = OpticalData.block(boundary.from());
+            BlockPos target = OpticalData.block(boundary.target());
+            String key = from.compareTo(target) <= 0 ? from + "|" + target : target + "|" + from;
+            LinkRow row = new LinkRow(from, boundary.direction().ordinal(), Optional.of(target), 0,
+                    boundary.flux().total(), OpticalWorld.Outcome.TRANSMITTED.ordinal(), true,
+                    boundaryIndex, pendingBoundaries.contains(boundaryIndex));
+            LinkRow previous = merged.get(key);
+            if (previous == null) merged.put(key, row);
+            else {
+                LinkRow chosen = row.flux() > previous.flux() ? row : previous;
+                boolean pending = previous.pending() || row.pending();
+                merged.put(key, new LinkRow(chosen.from(), chosen.direction(), chosen.hit(),
+                        chosen.distance(), chosen.flux(), chosen.outcome(), true,
+                        chosen.actionIndex(), pending));
+            }
             boundaryIndex++;
         }
+        List<LinkRow> boundaries = new ArrayList<>(merged.values());
         OpticalWorld.Balance fb = full.balance();
         OpticalWorld.SegmentBalance sb = segment.balance();
         int fullState = full.unstable() ? OpticalWorld.State.UNSTABLE.ordinal()

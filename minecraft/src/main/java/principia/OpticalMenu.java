@@ -131,7 +131,25 @@ final class OpticalMenu extends AbstractContainerMenu {
         if (id >= BOUNDARY_STAGE && id < BOUNDARY_STAGE + ACTION_LIMIT) {
             int boundaryIndex = id - BOUNDARY_STAGE;
             if (boundaryIndex < 0 || boundaryIndex >= boundaries.size()) return false;
-            if (!pendingBoundaries.add(boundaryIndex)) pendingBoundaries.remove(boundaryIndex);
+            OpticalWorld.Boundary selected = boundaries.get(boundaryIndex);
+            boolean pending = false;
+            for (int index : pendingBoundaries) {
+                OpticalWorld.Boundary other = boundaries.get(index);
+                if ((selected.from().equals(other.from()) && selected.target().equals(other.target()))
+                        || (selected.from().equals(other.target()) && selected.target().equals(other.from()))) {
+                    pending = true;
+                    break;
+                }
+            }
+            if (pending) {
+                pendingBoundaries.removeIf(index -> {
+                    OpticalWorld.Boundary other = boundaries.get(index);
+                    return (selected.from().equals(other.from()) && selected.target().equals(other.target()))
+                            || (selected.from().equals(other.target()) && selected.target().equals(other.from()));
+                });
+            } else {
+                pendingBoundaries.add(boundaryIndex);
+            }
             sendPanel();
             return true;
         }
@@ -169,8 +187,7 @@ final class OpticalMenu extends AbstractContainerMenu {
             pendingBreaks.clear();
             pendingBoundaries.clear();
             OpticalData.of(server).setDirty();
-            lastSent = -1;
-            sendPanel();
+            if (player instanceof ServerPlayer serverPlayer) serverPlayer.closeContainer();
             return true;
         }
         boolean turn;

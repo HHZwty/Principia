@@ -429,6 +429,26 @@ public final class OpticalRegression {
             }
         });
 
+        run("connection-breakpoint", () -> {
+            OpticalWorld w = new OpticalWorld();
+            Pos source = p(0, 0, 0), filter = p(1, 0, 0), lens = p(2, 0, 0), absorber = p(3, 0, 0);
+            w.place(source, OpticalPart.source(POS_X, Spectrum.of(0, 100, 0, 0)));
+            w.place(filter, OpticalPart.filter(NEG_X, Spectrum.ONE));
+            w.place(lens, OpticalPart.lens(NEG_X, 1, Spectrum.ONE));
+            w.place(absorber, OpticalPart.absorber(1000));
+            w.tick();
+            check(w.setBreakpoint(filter, POS_X, true), "bidirectional breakpoint refused");
+            check(w.isBreakpoint(filter, POS_X), "forward endpoint not marked");
+            check(w.isBreakpoint(lens, NEG_X), "reverse endpoint not marked");
+            check(w.segmentAt(source).orElseThrow().members().size() == 2,
+                    "source segment not split " + w.segmentAt(source).orElseThrow().members().size());
+            check(w.segmentAt(absorber).orElseThrow().members().size() == 2,
+                    "absorber segment not split " + w.segmentAt(absorber).orElseThrow().members().size());
+            check(w.setBreakpoint(lens, NEG_X, false), "reverse removal refused");
+            check(w.segmentAt(source).orElseThrow().members().size() == 4,
+                    "connection not rejoined through reverse interface");
+        });
+
         run("validation", () -> {
             boolean rejected = false;
             try {
