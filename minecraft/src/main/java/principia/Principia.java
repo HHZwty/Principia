@@ -29,8 +29,12 @@ public final class Principia {
         new net.minecraft.world.inventory.MenuType<>(ShearMenu::new, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS));
     static final Supplier<net.minecraft.world.inventory.MenuType<GoggleMenu>> GOGGLE_MENU = MENUS.register("goggles", () ->
         new net.minecraft.world.inventory.MenuType<>(GoggleMenu::new, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS));
+    static final Supplier<net.minecraft.world.inventory.MenuType<OpticalMenu>> OPTICAL_MENU = MENUS.register("optical", () ->
+        new net.minecraft.world.inventory.MenuType<>(OpticalMenu::new, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS));
     static final DeferredItem<Goggles> GOGGLES = ITEMS.register("engineer_goggles", () -> new Goggles());
+    static final DeferredItem<OpticalBreakTool> OPTICAL_BREAK = ITEMS.register("optical_breakpoint", () -> new OpticalBreakTool());
     static final List<DeferredBlock<MachineBlock>> PARTS = new ArrayList<>();
+    static final List<DeferredBlock<OpticalBlock>> OPTICAL_PARTS = new ArrayList<>();
     static final DeferredItem<MillTool> PLAN = tool("mill_plan", MillTool.Mode.BUILD);
     static final Supplier<net.minecraft.world.inventory.MenuType<CvtMenu>> CVT_MENU = MENUS.register("cvt", () ->
         new net.minecraft.world.inventory.MenuType<>(CvtMenu::new, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS));
@@ -50,6 +54,8 @@ public final class Principia {
     static final DeferredItem<MillTool> CUSTOM = tool("rolled_steel", MillTool.Mode.FEED);
     static final Supplier<BlockEntityType<Rotor>> ROTOR = ENTITIES.register("rotor", () ->
         BlockEntityType.Builder.of(Rotor::new, PARTS.stream().map(DeferredBlock::get).toArray(Block[]::new)).build(null));
+    static final Supplier<BlockEntityType<OpticalBlockEntity>> OPTICAL_ENTITY = ENTITIES.register("optical", () ->
+        BlockEntityType.Builder.of(OpticalBlockEntity::new, OPTICAL_PARTS.stream().map(DeferredBlock::get).toArray(Block[]::new)).build(null));
 
     private static DeferredItem<MillTool> tool(String name, MillTool.Mode mode) {
         return ITEMS.register(name, () -> new MillTool(mode));
@@ -62,6 +68,11 @@ public final class Principia {
             if (type!=ComponentType.DRIVE_BELT) ITEMS.registerSimpleBlockItem(type.block);
         }
         for (Meter.Mode mode : Meter.Mode.values()) ITEMS.register(mode.id,() -> new Meter(mode));
+        for (OpticalComponent type : OpticalComponent.values()) {
+            type.block = BLOCKS.register(type.id(), () -> new OpticalBlock(type));
+            OPTICAL_PARTS.add(type.block);
+            ITEMS.registerSimpleBlockItem(type.block);
+        }
         for (Goggles.Module m : Goggles.MODULES) m.item=ITEMS.registerSimpleItem(m.id);
         TABS.register("workshop", () -> CreativeModeTab.builder()
             .title(Component.translatable("tab.principia.workshop"))
@@ -75,7 +86,9 @@ public final class Principia {
         bus.addListener(MillIntake::register);
         bus.addListener(Observation::register);
         bus.addListener(CvtMenu.Command::register);
+        bus.addListener(OpticalPanel::register);
         NeoForge.EVENT_BUS.addListener(Observation::tick);
         NeoForge.EVENT_BUS.addListener(FactoryData::tick);
+        NeoForge.EVENT_BUS.addListener(OpticalData::tick);
     }
 }

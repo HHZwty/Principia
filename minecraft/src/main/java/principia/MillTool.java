@@ -83,7 +83,9 @@ final class MillTool extends Item {
         BlockPos p = ctx.getClickedPos();
         BlockState state = ctx.getLevel().getBlockState(p);
         boolean plan=mode==Mode.CVT_PLAN || mode==Mode.TANDEM_PLAN || mode==Mode.BUILD || mode==Mode.ROTARY_PLAN;
-        if (mode==Mode.SHEAR || player == null || (!plan && !(state.getBlock() instanceof MachineBlock))) return InteractionResult.PASS;
+        boolean optical=state.getBlock() instanceof OpticalBlock;
+        if (mode==Mode.SHEAR || player==null || optical && mode!=Mode.INSPECT
+                || !plan && !optical && !(state.getBlock() instanceof MachineBlock)) return InteractionResult.PASS;
         if (!(ctx.getLevel() instanceof ServerLevel level)) return InteractionResult.SUCCESS;
         if (!player.isCreative()) {
             say(player,"试玩工具仅供创造模式使用。");
@@ -96,6 +98,8 @@ final class MillTool extends Item {
         } else if (plan) {
             if (ctx.getClickedFace() == Direction.UP) build(level,p.above(),player,mode==Mode.ROTARY_PLAN);
             else say(player,"请右键平地的上表面，预留 5 × 3 × 2 格空气。");
+        } else if (optical) {
+            optical(level,p,player,state);
         } else {
             Workshop w = of(level).at(p);
             w.commit();
@@ -109,6 +113,34 @@ final class MillTool extends Item {
         }
         return InteractionResult.CONSUME;
     }
+    /** 扳手右键读取光学构件；潜行右键切换可调档位或反射镜/分光器的转向面。 */
+    private static void optical(ServerLevel level, BlockPos p, Player player, BlockState state) {
+        OpticalBlock block=(OpticalBlock)state.getBlock();
+        if (player.isShiftKeyDown()) {
+            BlockState next;
+            if (block.type.usesTurn()) {
+                Direction facing=state.getValue(OpticalBlock.FACING);
+                Direction current=state.getValue(OpticalBlock.TURN);
+                Direction nextTurn=current;
+                Direction[] directions=Direction.values();
+                for (int i=1;i<=directions.length;i++) {
+                    Direction candidate=directions[(current.ordinal()+i)%directions.length];
+                    if (candidate.getAxis()!=facing.getAxis()) { nextTurn=candidate; break; }
+                }
+                next=state.setValue(OpticalBlock.TURN,nextTurn);
+            } else {
+                next=state.setValue(OpticalBlock.SETTING,(state.getValue(OpticalBlock.SETTING)+1)%3);
+            }
+            if (level.setBlockAndUpdate(p,next)) {
+                OpticalData.of(level).sync(level,p,next);
+                if (block.type.usesTurn()) say(player,"转向面 → %s",next.getValue(OpticalBlock.TURN));
+                else say(player,"%s",block.type.settingName(next.getValue(OpticalBlock.SETTING)));
+            }
+            return;
+        }
+        OpticalData.report(level,p,player);
+    }
+
     static boolean feed(ServerLevel level, Player player, Workshop w, Nip nip, ItemStack stack) {
         var inv=player.getInventory();
         int slot=0;

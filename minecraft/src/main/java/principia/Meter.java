@@ -9,12 +9,12 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
 
-/** One read-only HUD in the existing goggles stream. The low four bits belong to goggles. */
+/** One read-only HUD in the existing goggles stream. Bit 7 selects instruments. Lower masks belong to goggles. */
 final class Meter extends Item {
     enum Mode {
-        SPEED("tachometer",16,0xff60e4c6,"轴转速实测"),
-        TORQUE("torque_meter",32,0xffffc373,"整链负载扭矩估算"),
-        POWER("power_meter",64,0xffa9baff,"整链加工功率估算");
+        SPEED("tachometer",128,0xff60e4c6,"轴转速实测"),
+        TORQUE("torque_meter",129,0xffffc373,"整链负载扭矩估算"),
+        POWER("power_meter",130,0xffa9baff,"整链加工功率估算");
 
         final String id,title;
         final int mask,color;
@@ -31,9 +31,9 @@ final class Meter extends Item {
     }
     static Mode mode(int mask) {
         return switch(mask) {
-            case 16 -> Mode.SPEED;
-            case 32 -> Mode.TORQUE;
-            case 64 -> Mode.POWER;
+            case 128 -> Mode.SPEED;
+            case 129 -> Mode.TORQUE;
+            case 130 -> Mode.POWER;
             default -> null;
         };
     }

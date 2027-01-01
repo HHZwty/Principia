@@ -29,7 +29,7 @@ final class GoggleMenu extends AbstractContainerMenu {
     int installed() { return data.get(0); }
     int available() { return data.get(1); }
     boolean full() { return data.get(2)!=0; }
-    int command(Goggles.Module m) { return (installed()<<4)|m.ordinal(); }
+    int command(Goggles.Module m) { return (installed()<<3)|m.ordinal(); }
     private int find(Goggles.Module m) {
         for (int i=0;i<inventory.items.size();i++)
             if (inventory.getItem(i).is(m.item.get())) return i;
@@ -48,9 +48,9 @@ final class GoggleMenu extends AbstractContainerMenu {
                 && glasses.getCount()==1 && glasses.is(Principia.GOGGLES.get()) && p.isAlive();
     }
     @Override public boolean clickMenuButton(Player p,int id) {
-        if (p.level().isClientSide() || p.containerMenu!=this || !stillValid(p) || (id&15)>=MODULES.length
-                || (id>>>4)!=mask(glasses)) return false;
-        var m=MODULES[id&15];
+        if (p.level().isClientSide() || p.containerMenu!=this || !stillValid(p) || (id&7)>=MODULES.length
+                || (id>>>3)!=mask(glasses)) return false;
+        var m=MODULES[id&7];
         var parts=NonNullList.withSize(MODULES.length,ItemStack.EMPTY);
         var c=contents(glasses);
         if (c.getSlots()>parts.size()) return false;

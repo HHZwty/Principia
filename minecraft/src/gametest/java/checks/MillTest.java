@@ -56,7 +56,7 @@ public final class MillTest {
                 new net.minecraft.world.phys.AABB(center).inflate(3),e -> e.isAlive() && e.getItem().is(item(name)))
                 .stream().mapToInt(e -> e.getItem().getCount()).sum();
     }
-    private static final String[] MODULES={"identification_module","kinematics_module","dynamics_module","structure_module"};
+    private static final String[] MODULES={"identification_module","kinematics_module","dynamics_module","structure_module","optical_module"};
     private static ItemStack fullGoggles() {
         var stack=new ItemStack(item("engineer_goggles"));
         var parts=java.util.Arrays.stream(MODULES).map(id->new ItemStack(item(id))).toList();
@@ -73,18 +73,18 @@ public final class MillTest {
         glasses.use(p.level(),p,InteractionHand.MAIN_HAND);
         var menu=p.containerMenu;
         h.assertTrue(menu!=p.inventoryMenu && menu.stillValid(p) && !menu.clickMenuButton(p,0),"Empty goggles menu");
-        for(int i=0;i<4;i++) {
+        for(int i=0;i<MODULES.length;i++) {
             inv.setItem(i+10,new ItemStack(item(MODULES[i])));
-            int cmd=(((1<<i)-1)<<4)|i;
+            int cmd=(((1<<i)-1)<<3)|i;
             h.assertTrue(menu.clickMenuButton(p,cmd) && inv.getItem(i+10).isEmpty() && !menu.clickMenuButton(p,cmd),"Module install / stale command "+i);
         }
         for(int i=1;i<inv.items.size();i++) inv.setItem(i,new ItemStack(Blocks.STONE,64));
-        h.assertTrue(!menu.clickMenuButton(p,241) && ItemStack.matches(glasses,fullGoggles()),"Full pack lost a module");
+        h.assertTrue(!menu.clickMenuButton(p,249) && ItemStack.matches(glasses,fullGoggles()),"Full pack lost a module");
         inv.setItem(2,ItemStack.EMPTY);
-        h.assertTrue(menu.clickMenuButton(p,241) && inv.getItem(2).is(item(MODULES[1])),"Module removal");
-        h.assertTrue(menu.clickMenuButton(p,209) && ItemStack.matches(glasses,fullGoggles()),"Reinstall damaged another socket");
+        h.assertTrue(menu.clickMenuButton(p,249) && inv.getItem(2).is(item(MODULES[1])),"Module removal");
+        h.assertTrue(menu.clickMenuButton(p,233) && ItemStack.matches(glasses,fullGoggles()),"Reinstall damaged another socket");
         p.setItemInHand(InteractionHand.MAIN_HAND,glasses.copy());
-        h.assertTrue(!menu.stillValid(p) && !menu.clickMenuButton(p,240),"Menu edited another pair");
+        h.assertTrue(!menu.stillValid(p) && !menu.clickMenuButton(p,248),"Menu edited another pair");
         p.setItemInHand(InteractionHand.MAIN_HAND,glasses);
         p.closeContainer(); p.setShiftKeyDown(false);
         p.gameMode.useItem(p,p.level(),glasses,InteractionHand.MAIN_HAND);
@@ -130,6 +130,22 @@ public final class MillTest {
             p.gameMode.useItemOn(p,p.serverLevel(),p.getMainHandItem(),InteractionHand.MAIN_HAND,hit);
         }
     }
+    @GameTest(template="empty",templateNamespace="principia_test",timeoutTicks=60)
+    public static void opticalTelemetry(GameTestHelper h) {
+        var level=h.getLevel();
+        var source=h.absolutePos(new BlockPos(1,2,1));
+        level.setBlockAndUpdate(source,net.minecraft.world.level.block.Block.byItem(item("optical_source")).defaultBlockState());
+        h.runAtTickTime(8,()->{
+            String light=observe(h,level,source,0,16);
+            h.assertTrue(light.contains("光斑") && !light.contains("RPM"),"Optical source reading "+light);
+            h.assertTrue(observe(h,level,source,0,31).contains("光斑"),"Combined goggles lost optical module");
+            h.assertTrue(observe(h,level,source,0,128).isEmpty() && observe(h,level,source,0,15).isEmpty(),
+                    "Optical data leaked to mechanical instruments");
+            level.removeBlock(source,false);
+            h.succeed();
+        });
+    }
+
     // Only the fixture requests chunks. The southern neighbour must remain absent until explicitly opened.
     @GameTest(template="empty",templateNamespace="principia_test",timeoutTicks=220)
     public static void chunkSafety(GameTestHelper h) {
@@ -143,6 +159,10 @@ public final class MillTest {
         var shaft=net.minecraft.world.level.block.Block.byItem(item("shaft")).defaultBlockState();
         var edge=inlet.east(8).north(8);
         var cp=new ChunkPos(inlet);
+        // FULL (radius zero) keeps only the fixture chunk resident through the assertion.
+        // Repeated synchronous getChunkAt calls alone can race unloading after a restart.
+        var ticket=net.minecraft.server.level.TicketType.FORCED;
+        level.getChunkSource().addRegionTicket(ticket,cp,0,cp);
         level.getChunkAt(inlet);
         if (!pass.equals("read")) {
             level.setBlock(inlet,belt,18);
@@ -150,7 +170,6 @@ public final class MillTest {
             level.setBlock(spare,shaft,18);
             level.setBlock(spare.west(),motor,18);
         }
-        for(int tick=1;tick<=60;tick++) h.runAtTickTime(tick,()->level.getChunkAt(inlet));
         h.runAtTickTime(6,()->{
             if (pass.equals("read")) return;
             var input=level.getCapability(net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK,inlet,Direction.UP);
@@ -158,11 +177,13 @@ public final class MillTest {
         });
         h.runAtTickTime(50,()->{
             h.assertTrue(level.getChunkSource().getChunkNow(cp.x,cp.z+1)==null,"Boundary forced an absent neighbour");
+            h.assertTrue(level.hasChunkAt(inlet) && level.getBlockState(inlet).is(belt.getBlock()),"Fixture source unavailable "+pass);
             String view=observe(h,level,inlet,0,8);
             h.assertTrue(view.contains("邻区块未加载") && shaftSpeed(level,inlet)==0 && shaftSpeed(level,spare)>0,
                     "Wrong boundary brake: "+view);
             h.assertTrue(level.getBlockEntity(inlet).getUpdateTag(level.registryAccess()).getInt("indicator")!=0,"Lost held stock");
             System.out.println("PRINCIPIA CHUNK: absent south, held input, spare turning "+pass);
+            level.getChunkSource().removeRegionTicket(ticket,cp,0,cp);
             if (pass.equals("write")) { h.succeed(); return; }
             level.setChunkForced(cp.x,cp.z,true);
             level.getChunkAt(output);
@@ -960,6 +981,7 @@ public final class MillTest {
             String up=observe(h,level,middle,.3,15), down=observe(h,level,middle,-.3,8);
             h.assertTrue(up.contains("上道") && up.contains("入口 +Z") && up.contains("出口 -Z") && up.contains("整链折算"),"Upper path "+up);
             h.assertTrue(down.contains("下道") && down.contains("入口 -Z") && down.contains("出口 +Z") && !down.contains("RPM"),"Lower path "+down);
+            h.assertTrue(!observe(h,level,roll,0,16).contains("RPM"),"Optical module selected tachometer");
             String only=observe(h,level,roll,0,2);
             h.assertTrue(only.contains("RPM") && !only.contains("出口") && !only.contains("辊隙") && !only.contains("整链") && !only.contains("光面"),"Module isolation");
             h.assertTrue(observe(h,level,roll,0,0).isEmpty(),"Unfitted goggles emitted data");

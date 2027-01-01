@@ -2,7 +2,7 @@
 
 [项目简介 · 第二版（可独立转发）](docs/PRINCIPIA-v2.md) · [蓝图与封装路线](PLAN.md#packaging)
 
-**M2 试玩 · Minecraft 1.21.1 + NeoForge 21.1.228**：[手持仪表、区块联锁、双人退料、工件识别、连轧与构建说明](minecraft/README.md)。放入 `mods` 的是 `principia-0.1.0-alpha.20+mc1.21.1.jar`，不是 `principia-core.jar`。参见[更新日志](CHANGELOG.md)。
+**M2 试玩 · Minecraft 1.21.1 + NeoForge 21.1.228**：[手持仪表、区块联锁、双人退料、工件识别、连轧与构建说明](minecraft/README.md)。放入 `mods` 的是 `principia-0.1.0-alpha.20.1+mc1.21.1.jar`，不是 `principia-core.jar`。参见[更新日志](CHANGELOG.md)。
 
 独立机械仿真内核的最近验收版为 M1 · v0.0.4-m1。下方命令仅构建和测试内核。
 
@@ -26,10 +26,24 @@
 ./build.ps1 all      # 顺序执行测试、回放和基准
 ~~~
 
+光学引擎第一版是与机械内核并列的独立内核，见 [光学引擎第一版](docs/optics/FIRST-VERSION.md)；8 种光学方块、扳手读数与存档接入见 [Minecraft 接入](docs/optics/MINECRAFT.md)。回归随 `./build.sh test` 一起运行。
+
 场景搭建见 [Scenes.java](src/test/java/industry/core/Scenes.java)，仿真入口见 [Workshop.java](src/main/java/industry/core/Workshop.java)。place/remove 只登记编辑，读取新结构前显式调用 commit() 或 tick()。只在 feedOne 返回 true 时扣料。用 pendingOutputs 查看出料，preview 预览，预留空间后 confirm 确认，或 reclaim 取回工件。旧回放的 drainOutputs 已限制为包内使用。
+
+## 不同开发环境的注意事项
+
+原交付按 Windows PowerShell 与离线库目录（`D:\mc\libraries`、`D:\1.21.1\libraries`）描述；在 Linux 等环境复用已有缓存时，注意以下差异。完整记录与验证结果见 [DEV-ENV.md](DEV-ENV.md)。
+
+- **JDK**：内核以 `--release 17` 编译并保持 Java 17 兼容，JDK 17 及以上均可；模组侧需要 JDK 21。脚本未设置 `JAVA_HOME` 时只查找工作区相邻的 `tools/jdk`，若 JDK 放在别处（如工作区的 `java21/current`）需先自行导出 `JAVA_HOME`。
+- **内核构建**：`./build.ps1` 在无 PowerShell 的环境不可用，改用新增的 `./build.sh`，参数与行为相同（`build|test|replay|bench|all`）。
+- **模组构建**：`minecraft/build-local.ps1` 依赖本机已安装的客户端/服务端库和 Windows 路径，Linux 上通常没有这些目录；改用 `minecraft/gradlew --offline build`（Gradle 9.2.1 + ModDevGradle），产物在 `minecraft/build/libs/principia-<版本>+mc1.21.1.jar`。Gradle 需要写 `~/.gradle` 缓存，在受限沙箱中要放宽写权限。
+- **NeoForge 版本**：Windows 隔离服和本地构建使用 21.1.228，Gradle 保留光学线缓存配置 21.1.252 / ModDevGradle 2.0.147。详见 [Linux 构建说明](DEV-ENV.md)。
+- **资源脚本**：仍由 `python3 minecraft/tools/assets.py` 生成（依赖 Pillow）；科学检查环境见工作区的 `.venv`，与 Windows 路径无关。
 
 ## 版本管理
 
+共同开发基线为 `origin/develop`，旧的 `milestone/m2-neoforge` 保留历史。已有克隆先确认远端指向 `HHZwty/Principia`，更新远端引用后从 `origin/develop` 新建功能分支，PR 目标选择 `develop`。
+
 `main` 只收已验收的大版本。新功能从 `develop` 开短分支，测试和 PR 互审通过后再合入 `develop`；积累较大变动且稳定后再合入 `main`。prototype-pre-m0 对应原始代码，v0.0.1-m0 对应第一份可复现实验基线。对照旧版时可用 git worktree add --detach ../principia-reference v0.0.1-m0，避免覆盖当前工作。build 目录只放本地结果，里程碑数据保存到 docs 下的独立目录。
 
-M2 的试玩包可先在开发分支打注释标签，不等同于 main 的里程碑验收。每次发包同步更新 `CHANGELOG.md`、试玩说明与此处的文件名。版本以 `minecraft/src/main/resources/META-INF/neoforge.mods.toml` 的 `version` 为准，Gradle 与离线脚本都读取该值并追加 `+mc1.21.1`。运行内核回归、资源检查、模组构建与隔离 GameTest 后，对确认过的提交打 `v<版本号>` 标签；不覆盖已发布标签，不把 JAR 放进 Git。预览版基线 `v0.1.0-alpha.5`；工程观测版 `v0.1.0-alpha.7`，四面轧制与输送带版 `v0.1.0-alpha.9`，机械剪板机版 `v0.1.0-alpha.10`，双轴旋剪版 `v0.1.0-alpha.11`，剪板机控制台与自动送料版 `v0.1.0-alpha.12`，带传动与多机架轧制版 `v0.1.0-alpha.13`，无级变速箱版 `v0.1.0-alpha.14`，双架连轧版 `v0.1.0-alpha.15`，多架连轧版 `v0.1.0-alpha.16`，工件识别版 `v0.1.0-alpha.17`，双人工位操作版 `v0.1.0-alpha.18`，跨区块安全版 `v0.1.0-alpha.19`，手持仪表版 `v0.1.0-alpha.20`。alpha.6 和 alpha.8 的计划内容合入 alpha.9，没有单独发包。
+M2 的试玩包可先在开发分支打注释标签，不等同于 main 的里程碑验收。每次发包同步更新 `CHANGELOG.md`、试玩说明与此处的文件名。版本以 `minecraft/src/main/resources/META-INF/neoforge.mods.toml` 的 `version` 为准，Gradle 与离线脚本都读取该值并追加 `+mc1.21.1`。运行内核回归、资源检查、模组构建与隔离 GameTest 后，对确认过的提交打 `v<版本号>` 标签；不覆盖已发布标签，不把 JAR 放进 Git。预览版基线 `v0.1.0-alpha.5`；工程观测版 `v0.1.0-alpha.7`，四面轧制与输送带版 `v0.1.0-alpha.9`，机械剪板机版 `v0.1.0-alpha.10`，双轴旋剪版 `v0.1.0-alpha.11`，剪板机控制台与自动送料版 `v0.1.0-alpha.12`，带传动与多机架轧制版 `v0.1.0-alpha.13`，无级变速箱版 `v0.1.0-alpha.14`，双架连轧版 `v0.1.0-alpha.15`，多架连轧版 `v0.1.0-alpha.16`，工件识别版 `v0.1.0-alpha.17`，双人工位操作版 `v0.1.0-alpha.18`，跨区块安全版 `v0.1.0-alpha.19`，手持仪表版 `v0.1.0-alpha.20`，机械与光学集成版 `v0.1.0-alpha.20.1`。alpha.6 和 alpha.8 的计划内容合入 alpha.9，没有单独发包。
