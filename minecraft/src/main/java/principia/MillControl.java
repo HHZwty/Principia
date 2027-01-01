@@ -33,7 +33,7 @@ final class MillControl {
     }
     boolean ready(Workshop w, Nip n,boolean finishingStrip) {
         Lane lane=Lane.of(n);
-        return (mode==Mode.RUN || finishingStrip && mode==Mode.FINISH) && !w.reserved(lane)
+        return w.holdCause(lane.pos())==null && (mode==Mode.RUN || finishingStrip && mode==Mode.FINISH) && !w.reserved(lane)
                 && n.a().supported() && n.b().supported() && sign(w,n)!=0
                 && w.read(lane).orElseThrow().piece().isEmpty() && pending(w,n)==null;
     }

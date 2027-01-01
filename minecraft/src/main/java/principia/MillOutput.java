@@ -26,11 +26,7 @@ final class MillOutput {
         BlockPos p = block(out.location().pos());
         if (clear(level,p)) return p;
         // A finished plate waits at the actual outlet. A dismantled mill may no longer have one.
-        if (out.reason() == Workshop.Reason.EXIT) {
-            for (Nip nip : w.nips()) {
-                if (of(level).control(nip).exit(nip).equals(out.location())) return null;
-            }
-        }
+        if (out.reason() == Workshop.Reason.EXIT) return null;
         for (Direction d : Direction.values()) if (clear(level,p.relative(d))) return p.relative(d);
         if (clear(level,p.above(2))) return p.above(2);
         return null;

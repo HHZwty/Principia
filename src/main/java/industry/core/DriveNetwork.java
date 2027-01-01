@@ -211,6 +211,16 @@ final class DriveNetwork {
         return (int)(Math.signum(m.rotor.stallTorque) * Math.signum(m.ratio));
     }
 
+    // Each newly reached train is queued once, even for a long shaft.
+    void holdTrain(Pos p,Pos cause,Map<Pos,Pos> held,java.util.ArrayDeque<Pos> queue) {
+        Member m=members.get(p);
+        if (m==null || held.containsKey(p)) return;
+        for (Pos q:m.rotor.positions) {
+            held.put(q,cause);
+            queue.add(q);
+        }
+    }
+
     boolean connected(Pos a, Pos b) {
         Member x = members.get(a), y = members.get(b);
         return x != null && y != null && x.rotor == y.rotor;

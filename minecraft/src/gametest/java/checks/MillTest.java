@@ -130,6 +130,69 @@ public final class MillTest {
             p.gameMode.useItemOn(p,p.serverLevel(),p.getMainHandItem(),InteractionHand.MAIN_HAND,hit);
         }
     }
+    // Only the fixture requests chunks. The southern neighbour must remain absent until explicitly opened.
+    @GameTest(template="empty",templateNamespace="principia_test",timeoutTicks=220)
+    public static void chunkSafety(GameTestHelper h) {
+        var level=h.getLevel();
+        String pass=System.getProperty("principia.test.restart","");
+        var inlet=new BlockPos(-32009,76,pass.isEmpty() ? -32001 : -32161);
+        var output=inlet.south();
+        var spare=inlet.north(5);
+        var belt=net.minecraft.world.level.block.Block.byItem(item("belt")).defaultBlockState();
+        var motor=net.minecraft.world.level.block.Block.byItem(item("motor")).defaultBlockState();
+        var shaft=net.minecraft.world.level.block.Block.byItem(item("shaft")).defaultBlockState();
+        var edge=inlet.east(8).north(8);
+        var cp=new ChunkPos(inlet);
+        level.getChunkAt(inlet);
+        if (!pass.equals("read")) {
+            level.setBlock(inlet,belt,18);
+            level.setBlock(inlet.west(),motor,18);
+            level.setBlock(spare,shaft,18);
+            level.setBlock(spare.west(),motor,18);
+        }
+        for(int tick=1;tick<=60;tick++) h.runAtTickTime(tick,()->level.getChunkAt(inlet));
+        h.runAtTickTime(6,()->{
+            if (pass.equals("read")) return;
+            var input=level.getCapability(net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK,inlet,Direction.UP);
+            h.assertTrue(input!=null && input.insertItem(0,new ItemStack(item("hot_billet")),false).isEmpty(),"No seam intake");
+        });
+        h.runAtTickTime(50,()->{
+            h.assertTrue(level.getChunkSource().getChunkNow(cp.x,cp.z+1)==null,"Boundary forced an absent neighbour");
+            String view=observe(h,level,inlet,0,8);
+            h.assertTrue(view.contains("邻区块未加载") && shaftSpeed(level,inlet)==0 && shaftSpeed(level,spare)>0,
+                    "Wrong boundary brake: "+view);
+            h.assertTrue(level.getBlockEntity(inlet).getUpdateTag(level.registryAccess()).getInt("indicator")!=0,"Lost held stock");
+            System.out.println("PRINCIPIA CHUNK: absent south, held input, spare turning "+pass);
+            if (pass.equals("write")) { h.succeed(); return; }
+            level.setChunkForced(cp.x,cp.z,true);
+            level.getChunkAt(output);
+            level.setBlockAndUpdate(output.below(),Blocks.STONE.defaultBlockState());
+            level.setBlockAndUpdate(edge.west(),motor);
+            level.setBlockAndUpdate(edge,shaft);
+            level.setBlockAndUpdate(edge.east(),shaft);
+            level.setBlockAndUpdate(edge.east(2),motor);
+        });
+        if (pass.equals("write")) return;
+        h.runAtTickTime(85,()->{
+            for (var p:java.util.List.of(edge,edge.east())) {
+                h.assertTrue(shaftSpeed(level,p)==0 && observe(h,level,p,0,8).contains("跨区块连接暂停"),
+                        "Unprotected split shaft "+p);
+            }
+            level.removeBlock(edge.east(),false);
+        });
+        h.runAtTickTime(150,()->{
+            h.assertTrue(shaftSpeed(level,edge)>0 && !observe(h,level,edge,0,8).contains("跨区块连接暂停"),"Brake latched");
+            h.assertTrue(drops(level,output,"hot_billet")==1 && shaftSpeed(level,inlet)>0,"Lost or duplicated seam handoff");
+            for (var e:level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                    new net.minecraft.world.phys.AABB(output).inflate(3),e->e.isAlive() && e.getItem().is(item("hot_billet")))) e.discard();
+            for (var p:java.util.List.of(inlet,inlet.west(),spare,spare.west(),edge,edge.west(),edge.east(2),output.below()))
+                level.removeBlock(p,false);
+            level.setChunkForced(cp.x,cp.z,false);
+            System.out.println("PRINCIPIA CHUNK: one exit and split shaft recovery "+pass);
+            h.succeed();
+        });
+    }
+
     @GameTest(template="empty",templateNamespace="principia_test",timeoutTicks=1080)
     public static void tandem(GameTestHelper h) {
         var level=h.getLevel();

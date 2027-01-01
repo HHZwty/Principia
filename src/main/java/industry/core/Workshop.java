@@ -77,6 +77,39 @@ public final class Workshop {
     private final ProductCatalog catalog;
     private final Set<Pos> shifting = new HashSet<>();
     private final TreeMap<Pos, Part> parts = new TreeMap<>();
+    // External dependencies are transient. The host recomputes them before each simulation step.
+    private final Map<Pos,Pos> held=new HashMap<>();
+
+    public Pos holdCause(Pos p) { return held.get(p); }
+
+    private static void couple(Map<Pos,List<Pos>> links,Pos a,Pos b) {
+        if (b==null || a.equals(b)) return;
+        links.computeIfAbsent(a,k->new ArrayList<>()).add(b);
+        links.computeIfAbsent(b,k->new ArrayList<>()).add(a);
+    }
+
+    /** Pause only affected trains, paired tools and any strip they currently share.
+     * Keys are local components, values identify unavailable or unsupported external neighbours. */
+    public void setInterlocks(Map<Pos,Pos> causes) {
+        commit();
+        held.clear();
+        if (causes.isEmpty()) return;
+        Map<Pos,List<Pos>> links=new HashMap<>();
+        for (Station s:stations.values()) {
+            Pos p=s.lane.pos();
+            if (s.nip!=null) couple(links,p,s.nip.b().start());
+            if (s.rotary!=null && s.rotary.assembled) couple(links,p,s.rotary.knife);
+            couple(links,p,s.upstreamAnchor());
+        }
+        var queue=new java.util.ArrayDeque<Pos>();
+        causes.forEach((p,cause)->drive.holdTrain(p,Objects.requireNonNull(cause),held,queue));
+        while (!queue.isEmpty()) {
+            Pos p=queue.remove();
+            var neighbours=links.get(p);
+            if (neighbours!=null) for (Pos q:neighbours) drive.holdTrain(q,held.get(p),held,queue);
+        }
+    }
+
     private final Map<Pos, Double> torques = new LinkedHashMap<>();
     private final List<Output> outputs = new ArrayList<>();
     private final Map<Bin, Long> residues = new HashMap<>();
@@ -330,6 +363,7 @@ public final class Workshop {
         commit();
         if (shifting.isEmpty()) return;
         for (Pos p:shifting) {
+            if (held.containsKey(p)) continue;
             if (interlocked && !drive.powered(p) && !drive.locked(p)) continue;
             Part part=parts.get(p);
             place(p,part.withCvt(part.cvt().advance()));
@@ -458,7 +492,7 @@ public final class Workshop {
     public boolean feed(Lane lane, int direction, Workpiece piece) {
         commit();
         Station station = stations.get(lane);
-        return station != null && station.insert(Objects.requireNonNull(piece), direction);
+        return station != null && !held.containsKey(lane.pos()) && station.insert(Objects.requireNonNull(piece), direction);
     }
 
     /** 每次只尝试送入一件。返回 true 后由调用者扣除一件库存。 */
@@ -644,7 +678,14 @@ public final class Workshop {
     private void tick(Timings timing,Transfer transfer,boolean safety) {
         long start = timing == null ? 0 : System.nanoTime();
         torques.clear();
+        if (!held.isEmpty()) {
+            held.keySet().forEach(drive::brake);
+            Transfer external=transfer;
+            transfer=(from,out,to,sign,piece)->(to==null || !held.containsKey(to.pos()))
+                    && (external==null || external.allow(from,out,to,sign,piece));
+        }
         for (Station station : stations.values()) {
+            if (held.containsKey(station.lane.pos())) continue;
             RotaryShear rotary=station.rotary;
             if (rotary!=null && !rotary.powered()) {
                 drive.brake(station.lane.pos());
@@ -657,11 +698,12 @@ public final class Workshop {
         ticks++;
         for (int i = 0; i < instruments.size(); i++) instruments.get(i).update(ticks, drive);
         long solved = timing == null ? 0 : System.nanoTime();
-        for (Station station : stations.values()) station.advance(drive, DT, transfer);
+        for (Station station : stations.values())
+            if (!held.containsKey(station.lane.pos())) station.advance(drive, DT, transfer);
         // 所有工位完成本刻运动后再交接，防止一刻内跨过多道工序。
         claimed.clear();
         for (Station station : stations.values()) {
-            station.dispatch(parts,claimed,transfer,this::eject);
+            if (!held.containsKey(station.lane.pos())) station.dispatch(parts,claimed,transfer,this::eject);
             // 下游已满、宽度不足或出口被实体占用时，成品留在原工位等待。
         }
         if (timing != null) {

@@ -277,6 +277,50 @@ public final class Regression {
             advance(w,80);
             check(w.read(ENTRY).orElseThrow().state()==WRONG_DIRECTION && w.extract(ENTRY).orElseThrow().equals(piece),"reverse recovery");
         });
+        run("boundary brake isolates one drive and resumes after save", () -> {
+            Workshop w=new Workshop();
+            Pos motor=ROOT.offset(X,-1), adjacent=ROOT.offset(Z,8), cause=ROOT.offset(Z,1);
+            w.place(ROOT,Part.belt(X,.25));
+            w.place(motor,Part.motor(X,3,40000));
+            w.place(adjacent,Part.motor(X,3,40000));
+            feed(w,ENTRY,1,STOCK);
+            advance(w,5);
+            double phase=w.angle(ROOT), progress=w.read(ENTRY).orElseThrow().progress();
+            for (int attempt=0;attempt<2;attempt++) {
+                w.setInterlocks(java.util.Map.of(motor,cause));
+                check(cause.equals(w.holdCause(ROOT)) && w.holdCause(adjacent)==null,"wrong extent");
+                for (int i=0;i<60;i++) w.tickInterlocked();
+                near(w.angle(ROOT),phase);
+                near(w.speed(ROOT),0);
+                near(w.read(ENTRY).orElseThrow().progress(),progress);
+                check(w.speed(adjacent)>0 && w.pendingOutputs().isEmpty(),"unrelated train or output");
+                try { w=Workshop.restore(w.snapshot()); }
+                catch(java.io.IOException e) { throw new AssertionError(e); }
+                check(w.holdCause(ROOT)==null,"cached world availability persisted");
+            }
+            w.setInterlocks(java.util.Map.of());
+            for (int i=0;i<80;i++) w.tickInterlocked();
+            check(only(w).piece().equals(STOCK),"missing or altered boundary stock");
+        });
+        run("boundary brake protects blocked handoff and CVT ramp", () -> {
+            Workshop w=new Workshop();
+            Pos box=ROOT.offset(X,-1), cause=ROOT.offset(Z,1);
+            w.place(ROOT,Part.belt(X,.25));
+            w.place(box,Part.cvt(X,true));
+            w.place(box.offset(X,-1),Part.motor(X,3,40000));
+            feed(w,ENTRY,1,STOCK);
+            for (int i=0;i<80;i++) w.tickInterlocked(java.util.Set.of(),java.util.Set.of(),(a,b,c,d,e)->false);
+            check(w.read(ENTRY).orElseThrow().state()==OUTPUT_BLOCKED,"fixture not waiting");
+            check(w.setCvtTarget(box,1.5),"ratio");
+            w.setInterlocks(java.util.Map.of(ROOT,cause));
+            w.tickInterlocked();
+            near(w.partsView().get(box).cvt().ratio(),1);
+            check(w.pendingOutputs().isEmpty() && w.extract(ENTRY).orElseThrow().equals(STOCK),"leaked exit");
+            check(!w.feed(ENTRY,1,STOCK),"accepted input on held train");
+            w.setInterlocks(java.util.Map.of());
+            w.tickInterlocked();
+            check(w.partsView().get(box).cvt().ratio()>1,"CVT did not resume");
+        });
         run("stock geometry without axis changes", () -> {
             check(StockShape.classify(1000,2,200,10)==StockShape.FOIL,"foil boundary");
             check(StockShape.classify(1000,3,20000,10)==StockShape.STRIP,"strip boundary");

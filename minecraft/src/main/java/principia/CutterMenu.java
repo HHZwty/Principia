@@ -22,7 +22,7 @@ final class CutterMenu extends AbstractContainerMenu {
         EMPTY("空仓待料"), WAIT("等待对刀"), CUT("送料中"), BRAKE("制动停机"),
         STRUCTURE("检查上刀轴、轴向及四端支撑"), DRIVE("检查动力与齿轮啮合"), LOCKED("传动锁死"),
         STALL("停转 · 检查扭矩或共轴制动"), DIRECTION("旋向不符"), BLOCKED("出口受阻 · 检查下游"),
-        SCRAP("下方余料口受阻");
+        SCRAP("下方余料口受阻"), INTERLOCK("区块联锁 · 用扳手检查");
         final String label;
         Status(String label) { this.label=label; }
     }
@@ -97,6 +97,7 @@ final class CutterMenu extends AbstractContainerMenu {
     private static Status status(ServerLevel level,Workshop w,Lane lane,Workshop.Reading r) {
         Pos p=lane.pos();
         if (of(level).stopped(p)) return Status.BRAKE;
+        if (w.holdCause(p)!=null) return Status.INTERLOCK;
         int stop=w.cutLengthMm(lane);
         var rotary=stop==0 ? w.rotaryShear(lane) : null;
         Pos knife=p.offset(Axis.Y,1);

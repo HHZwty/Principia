@@ -96,6 +96,8 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
         Part part=w==null ? null : w.partsView().get(p);
         if (part==null) return null;
         var rows=new ArrayList<Row>();
+        Pos cause=w.holdCause(p);
+        if (cause!=null) rows.add(new Row(ALERT,ChunkSafety.reason(level,cause),ChunkSafety.resident(level,cause)?"跨区块连接暂停":"邻区块未加载",8));
         Direction rotation=null;
         boolean frame=b.type==ComponentType.FRAME;
         if (IDENTITY.in(mask)) {

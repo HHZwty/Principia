@@ -118,6 +118,12 @@ final class FactoryData extends SavedData {
     static void tick(LevelTickEvent.Post event) {
         if (!(event.getLevel() instanceof ServerLevel level)) return;
         FactoryData data = of(level);
+        // Publish all pending placements/removals before reading either side of a seam.
+        // Unloaded cells keep their saved topology and are never rebuilt from air.
+        for (var entry:data.cells.entrySet()) {
+            var cp=new ChunkPos(entry.getKey());
+            if (level.getChunkSource().getChunkNow(cp.x,cp.z)!=null) entry.getValue().commit();
+        }
         var iter = data.cells.entrySet().iterator();
         while (iter.hasNext()) {
             var entry = iter.next();
@@ -126,12 +132,17 @@ final class FactoryData extends SavedData {
             if (chunk == null) continue;
             Workshop w = entry.getValue();
             var stopped=new HashSet<Lane>();
+            var edges=new java.util.ArrayList<Pos>();
             // Reconcile after reload or external block edits; never interpret unload as removal.
             for (Pos p : w.partsView().keySet()) {
                 if (!(chunk.getBlockState(block(p)).getBlock() instanceof MachineBlock)) { data.forgetCutter(p); w.remove(p); }
-                else if (data.stopped(p)) stopped.add(Conveyor.lane(w,p));
+                else {
+                    if (data.stopped(p)) stopped.add(Conveyor.lane(w,p));
+                    if (ChunkSafety.edge(p)) edges.add(p);
+                }
             }
             w.commit();
+            ChunkSafety.refresh(level,data,w,edges);
             data.syncBrakes(w);
             var reversed=new HashSet<Lane>();
             for (Nip nip:w.nips()) {

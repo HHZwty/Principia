@@ -115,7 +115,8 @@ final class MillTool extends Item {
         while (slot<inv.getContainerSize() && inv.getItem(slot)!=stack) slot++;
         if (slot==inv.getContainerSize()) return false;
         MillControl c=of(level).control(nip);
-        if (c.mode!=MillControl.Mode.RUN) say(player,"轧机已停机或正在收尾，请先在控制台启动。");
+        if (w.holdCause(nip.anchor())!=null) say(player,"%s",ChunkSafety.reason(level,w.holdCause(nip.anchor())));
+        else if (c.mode!=MillControl.Mode.RUN) say(player,"轧机已停机或正在收尾，请先在控制台启动。");
         else if (!nip.a().supported() || !nip.b().supported()) say(player,"轧机缺少支撑，请检查两端的轴承和机架。");
         else if (!w.powered(nip.a().start()) || !w.powered(nip.b().start())) say(player,"传动中断，请检查动力源、齿轮和轴承。");
         else if (c.sign(w,nip)==0) say(player,"两根轧辊旋向不匹配，请检查齿轮啮合。");
@@ -180,6 +181,8 @@ final class MillTool extends Item {
     }
     private static void inspect(ServerLevel level, BlockPos p, Player player, BlockState state, Workshop w, Nip n) {
         MachineBlock b = (MachineBlock)state.getBlock();
+        Pos cause=w.holdCause(pos(p));
+        if (cause!=null) say(player,"%s",ChunkSafety.reason(level,cause));
         if (player.isShiftKeyDown() && b.type==MECHANICAL_SHEAR) {
             Lane lane=Conveyor.lane(w,pos(p));
             int next=switch (w.cutLengthMm(lane)) { case 500 -> 1000; case 1000 -> 250; default -> 500; };

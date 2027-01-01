@@ -27,7 +27,7 @@ final class Conveyor {
         if (w.partsView().get(lane.pos()).kind()==Kind.SHEAR_FEED) {
             if (steel==null || steel.gauge()>Steel.MAX || w.rotaryShear(lane).pitchMm()==0) return false;
         }
-        return steel!=null && (stop==0 || PlateShear.accepts(steel.piece(),stop)) && dir!=0 && w.powered(lane.pos()) && !w.reserved(lane) && w.batchDirection(lane)==0
+        return steel!=null && w.holdCause(lane.pos())==null && (stop==0 || PlateShear.accepts(steel.piece(),stop)) && dir!=0 && w.powered(lane.pos()) && !w.reserved(lane) && w.batchDirection(lane)==0
                 && (simulate || w.feed(lane,dir,steel.piece()));
     }
     static String rotaryStatus(Workshop w,Lane lane) {
@@ -43,7 +43,8 @@ final class Conveyor {
             MillOutput.take(level,w,lane,null,player);
             return;
         }
-        if (!feed(level,w,lane,player,held)) MillTool.say(player,"请检查带轮动力和带上工件。空手右键取料。");
+        if (w.holdCause(p)!=null) MillTool.say(player,ChunkSafety.reason(level,w.holdCause(p)));
+        else if (!feed(level,w,lane,player,held)) MillTool.say(player,"请检查带轮动力和带上工件。空手右键取料。");
     }
     static boolean feed(ServerLevel level,Workshop w,Lane lane,Player player,ItemStack held) {
         var inv=player.getInventory();
@@ -57,7 +58,7 @@ final class Conveyor {
     }
     // Scan only the head of a powered run, never every belt in the factory.
     static void scan(ServerLevel level,Workshop w,Pos p) {
-        if (!w.powered(p)) return;
+        if (w.holdCause(p)!=null || !w.powered(p)) return;
         Lane lane=lane(w,p);
         int dir=sign(w,lane);
         if (dir==0 || w.batchDirection(lane)!=0 || w.receiver(lane,-dir)!=null) return;

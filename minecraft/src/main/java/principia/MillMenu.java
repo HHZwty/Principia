@@ -28,7 +28,7 @@ final class MillMenu extends AbstractContainerMenu {
         DRIVE("传动中断"), BLOCKED("出口被挡"), WRONG("检查旋向"), NO_GRIP("无法咬入"),
         STOPPED("停机"), EMERGENCY("急停锁定"), FINISH("收尾停机"),
         STRIP_WAIT("带头等待后架"), DUAL("连续咬入"), PILEUP("堆钢风险 · 后架慢"),
-        TENSION("拉紧风险 · 后架快"), STRIP_STOPPED("连轧暂停");
+        TENSION("拉紧风险 · 后架快"), STRIP_STOPPED("连轧暂停"), INTERLOCK("区块联锁");
         final String label;
         Status(String label) { this.label=label; }
     }
@@ -88,6 +88,7 @@ final class MillMenu extends AbstractContainerMenu {
         Status status;
         var strip=w.strip(Lane.of(nip)).orElse(null);
         if (c.mode==MillControl.Mode.EMERGENCY) status=Status.EMERGENCY;
+        else if (w.holdCause(nip.anchor())!=null) status=Status.INTERLOCK;
         else if (pending || reading.state()==Workshop.State.OUTPUT_BLOCKED) status=Status.BLOCKED;
         else if (!missing.isEmpty()) status=Status.BROKEN;
         else if (!w.powered(nip.a().start()) || !w.powered(nip.b().start())) status=Status.DRIVE;

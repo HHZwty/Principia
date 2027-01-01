@@ -130,6 +130,7 @@ public final class MillScreen extends AbstractContainerScreen<MillMenu> {
             case WRONG -> "检查两辊旋向 · 旧版卡料请取回后重新送料";
             case NO_GRIP -> "取回工件，增大辊隙后分道次轧制";
             case STOPPED -> menu.value(SHARED)!=0 ? "共用传动轴不支持独立反转" : "停稳且空机可换向 · 启动后恢复送料";
+            case INTERLOCK -> "用观察扳手检查邻区块和跨界连接";
             case EMERGENCY -> "复位后保持停机，需再次启动才能运行";
         };
     }

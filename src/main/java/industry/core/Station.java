@@ -48,6 +48,8 @@ final class Station implements IndustrialModule {
     private Route route(int side) { return side>0 ? positive : negative; }
     Lane portLane(int side) { return route(side).next(); }
     Lane receiver(int side) { Station s=route(side).receiver(); return s==null ? null : s.lane; }
+    // In-flight strip reservations couple all occupied spans, including the belts.
+    Pos upstreamAnchor() { return incoming==null ? null : incoming.path.source.lane.pos(); }
     int direction() { return occupied() ? direction : 0; }
     final Lane lane;
     final Nip nip;

@@ -89,6 +89,16 @@ final class StripChecks {
         return w;
     }
     private static void multi() {
+        Workshop held=triple();
+        Pos cause=LAST.pos().offset(Z,1);
+        held.setInterlocks(java.util.Map.of(LAST_DRIVE,cause));
+        for (int i=0;i<12;i++) held.tickInterlocked();
+        for (Lane occupied:java.util.List.of(ENTRY,BELT,END,END.next(1),LAST))
+            check(cause.equals(held.holdCause(occupied.pos())),"missing seam hold "+occupied);
+        near(held.read(ENTRY).orElseThrow().progress(),.88);
+        check(held.extract(ENTRY).orElseThrow().equals(PLATE) && !held.reserved(LAST),"cannot reclaim held stock");
+        held.setInterlocks(java.util.Map.of(LAST_DRIVE,cause));
+        check(held.holdCause(ENTRY.pos())==null,"stale reservation after take");
         // At 2.2 m the input volume exactly fills the two spans: no triple bite.
         for (double length:new double[]{2.199999,2.2,2.200001}) {
             Workshop w=train(1,length,3,5,3);
