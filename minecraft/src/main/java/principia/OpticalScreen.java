@@ -31,9 +31,9 @@ import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
 public final class OpticalScreen extends AbstractContainerScreen<OpticalMenu> {
     private static final int WHITE = 0xffedf6f4, DIM = 0xffa4b9c4, TEAL = 0xff71ece3, BRASS = 0xffffbd66;
     private static final int WARN = 0xffff8a7a;
-    private static final int TABS = 3, BOUNDARY_ROWS = 6;
-    private static final int CANVAS_X = 8, CANVAS_Y = 60, CANVAS_W = 286, CANVAS_H = 150;
-    private static final int DETAIL_X = 300, DETAIL_Y = 60, DETAIL_W = 132, DETAIL_H = 150;
+    private static final int TABS = 3, BOUNDARY_ROWS = 5;
+    private static final int CANVAS_X = 8, CANVAS_Y = 56, CANVAS_W = 246, CANVAS_H = 134;
+    private static final int DETAIL_X = 260, DETAIL_Y = 56, DETAIL_W = 132, DETAIL_H = 134;
     private static final double MIN_ZOOM = 0.45, MAX_ZOOM = 1.75;
     private static final int NODE_W = 96, NODE_H = 42, COL_GAP = 44, ROW_GAP = 14;
     private static final String[] TAB_NAMES = {"总览", "光路", "断点"};
@@ -70,8 +70,8 @@ public final class OpticalScreen extends AbstractContainerScreen<OpticalMenu> {
 
     private OpticalScreen(OpticalMenu menu, Inventory inv, Component title) {
         super(menu, inv, title);
-        imageWidth = 440;
-        imageHeight = 250;
+        imageWidth = 400;
+        imageHeight = 232;
     }
 
     private void send(int id) {
@@ -91,34 +91,34 @@ public final class OpticalScreen extends AbstractContainerScreen<OpticalMenu> {
         tabButtons = new Button[TABS];
         for (int i = 0; i < TABS; i++) {
             int index = i;
-            tabButtons[i] = button(TAB_NAMES[i], 12 + i * 104, 24, 96, () -> {
+            tabButtons[i] = button(TAB_NAMES[i], 12 + i * 100, 24, 90, () -> {
                 tab = index;
                 boundaryPage = 0;
                 layoutDirty = true;
                 refresh(false);
             });
         }
-        settingButton = button("调档", 304, 188, 58, () -> {
+        settingButton = button("调档", 264, 168, 58, () -> {
             int index = selectedIndex();
             if (index >= 0) send(OpticalMenu.SETTING + index);
         });
-        turnButton = button("转向", 366, 188, 58, () -> {
+        turnButton = button("转向", 326, 168, 58, () -> {
             int index = selectedIndex();
             if (index >= 0) send(OpticalMenu.TURN + index);
         });
-        refreshButton = button("刷新", 12, 216, 56, () -> send(OpticalMenu.REFRESH));
-        zoomOutButton = button("-", 74, 216, 28, () -> zoomAtCanvasCenter(1 / 1.2));
-        zoomInButton = button("+", 106, 216, 28, () -> zoomAtCanvasCenter(1.2));
-        prevButton = button("上页", 74, 216, 44, () -> {
+        refreshButton = button("刷新", 12, 198, 56, () -> send(OpticalMenu.REFRESH));
+        zoomOutButton = button("-", 74, 198, 28, () -> zoomAtCanvasCenter(1 / 1.2));
+        zoomInButton = button("+", 106, 198, 28, () -> zoomAtCanvasCenter(1.2));
+        prevButton = button("上页", 74, 198, 44, () -> {
             if (boundaryPage > 0) boundaryPage--;
             updateControls();
         });
-        nextButton = button("下页", 122, 216, 44, () -> {
+        nextButton = button("下页", 122, 198, 44, () -> {
             if (boundaryPage + 1 < boundaryPages()) boundaryPage++;
             updateControls();
         });
-        applyButton = button("保存应用", 282, 216, 74, () -> send(OpticalMenu.BREAK_APPLY));
-        discardButton = button("放弃", 362, 216, 70, () -> send(OpticalMenu.BREAK_DISCARD));
+        applyButton = button("保存应用", 242, 198, 74, () -> send(OpticalMenu.BREAK_APPLY));
+        discardButton = button("放弃", 322, 198, 70, () -> send(OpticalMenu.BREAK_DISCARD));
         for (int i = 0; i < BOUNDARY_ROWS; i++) {
             int row = i;
             boundaryButtons[i] = addRenderableWidget(Button.builder(Component.literal("取消断点"), b -> {
@@ -127,7 +127,7 @@ public final class OpticalScreen extends AbstractContainerScreen<OpticalMenu> {
                     int action = panel.boundaries().get(index).actionIndex();
                     if (action >= 0) send(OpticalMenu.BOUNDARY_STAGE + action);
                 }
-            }).bounds(leftPos + 360, topPos + 64 + i * 24, 70, 18).build());
+            }).bounds(leftPos + 322, topPos + 60 + i * 22, 70, 18).build());
         }
         refresh(true);
     }
@@ -387,18 +387,18 @@ public final class OpticalScreen extends AbstractContainerScreen<OpticalMenu> {
     @Override
     protected void renderBg(GuiGraphics g, float partial, int mouseX, int mouseY) {
         int x = leftPos, y = topPos;
-        g.fill(x, y, x + 440, y + 250, 0xff0e171f);
-        g.fill(x + 1, y + 1, x + 439, y + 249, 0xff546d78);
-        g.fill(x + 2, y + 2, x + 438, y + 248, 0xff1b2a35);
-        g.fill(x + 2, y + 2, x + 438, y + 22, 0xff24464d);
-        g.fill(x + 2, y + 22, x + 438, y + 24, 0xffc28944);
-        g.fill(x + 10, y + 44, x + 430, y + 58, 0xff101d27);
+        g.fill(x, y, x + 400, y + 232, 0xff0e171f);
+        g.fill(x + 1, y + 1, x + 399, y + 231, 0xff546d78);
+        g.fill(x + 2, y + 2, x + 398, y + 230, 0xff1b2a35);
+        g.fill(x + 2, y + 2, x + 398, y + 22, 0xff24464d);
+        g.fill(x + 2, y + 22, x + 398, y + 24, 0xffc28944);
+        g.fill(x + 10, y + 43, x + 390, y + 55, 0xff101d27);
         g.fill(x + CANVAS_X, y + CANVAS_Y, x + CANVAS_X + CANVAS_W, y + CANVAS_Y + CANVAS_H, 0xff101d27);
         g.fill(x + DETAIL_X, y + DETAIL_Y, x + DETAIL_X + DETAIL_W, y + DETAIL_Y + DETAIL_H, 0xff15242f);
         g.fill(x + CANVAS_X, y + CANVAS_Y, x + CANVAS_X + CANVAS_W, y + CANVAS_Y + 1, 0xff344855);
         g.fill(x + CANVAS_X, y + CANVAS_Y + CANVAS_H - 1, x + CANVAS_X + CANVAS_W, y + CANVAS_Y + CANVAS_H, 0xff344855);
         g.fill(x + DETAIL_X, y + DETAIL_Y, x + DETAIL_X + 1, y + DETAIL_Y + DETAIL_H, 0xff344855);
-        g.fill(x + 10, y + 212, x + 430, y + 213, 0xff344855);
+        g.fill(x + 10, y + 192, x + 390, y + 193, 0xff344855);
     }
 
     private void text(GuiGraphics g, String value, int x, int y, int color, int width) {
@@ -563,9 +563,7 @@ public final class OpticalScreen extends AbstractContainerScreen<OpticalMenu> {
         OpticalPanel.Row row = selected == null || tab == 2 ? null : rowAt(selected);
         List<String> lines = new ArrayList<>();
         if (row == null) {
-            lines.add("点击图中元件查看/编辑配置");
-            lines.add("光路页：点击接口上的亮点可暂存或取消断点");
-            lines.add("空白处拖动可平移原理图");
+            // 教程后续由教程书承担，详情栏未选中时保持空白。
         } else {
             lines.add("[" + kindName(row.kind()) + "] " + stateName(row.state()));
             lines.addAll(wrap(property(row), width));
@@ -615,15 +613,15 @@ public final class OpticalScreen extends AbstractContainerScreen<OpticalMenu> {
         int start = boundaryPage * BOUNDARY_ROWS;
         for (int i = 0; i < BOUNDARY_ROWS && start + i < panel.boundaries().size(); i++) {
             OpticalPanel.LinkRow boundary = panel.boundaries().get(start + i);
-            int y = 64 + i * 24;
+            int y = 60 + i * 22;
             String from = kindFor(boundary.from());
             String target = boundary.hit().map(this::kindFor).orElse("逸出");
             String mark = boundary.pending() ? " [待取消]" : " [断点]";
             String line = "[" + from + "] " + direction(boundary.direction()) + " → [" + target + "]"
                     + mark + String.format(Locale.ROOT, " · 通量 %.2f W", boundary.flux());
-            text(g, line, 14, y + 4, BRASS, 336);
+            text(g, line, 14, y + 4, BRASS, 300);
         }
-        if (panel.boundaries().isEmpty()) text(g, "当前分段没有断点边界", 14, 68, DIM, 380);
+        if (panel.boundaries().isEmpty()) text(g, "当前分段没有断点边界", 14, 64, DIM, 370);
     }
 
     @Override
@@ -649,7 +647,7 @@ public final class OpticalScreen extends AbstractContainerScreen<OpticalMenu> {
                     || kind == OpticalPart.Kind.SENSOR) sinks++;
         }
         String count = rows.size() + " 元件 · " + sources + " 源 · " + sinks + " 输出";
-        text(g, count, 432 - font.width(count), 8, DIM, 220);
+        text(g, count, 392 - font.width(count), 8, DIM, 220);
         String summary;
         if (full) {
             summary = String.format(Locale.ROOT, "完整网络 · 源 %.1f → 吸 %.1f 挡 %.1f 逸 %.1f",
@@ -664,11 +662,11 @@ public final class OpticalScreen extends AbstractContainerScreen<OpticalMenu> {
             if (current.segmentUnstable()) summary += String.format(Locale.ROOT, " · 失稳 %.1f",
                     current.segUnstableW());
         }
-        text(g, summary, 14, 48, full ? WHITE : unstable ? BRASS : TEAL, 410);
+        text(g, summary, 14, 45, full ? WHITE : unstable ? BRASS : TEAL, 370);
         if (tab == 2) {
             drawBoundaryTab(g);
             String page = (boundaryPage + 1) + " / " + boundaryPages();
-            text(g, page, 172, 220, DIM, 50);
+            text(g, page, 172, 202, DIM, 50);
         } else {
             g.enableScissor(leftPos + CANVAS_X, topPos + CANVAS_Y,
                     leftPos + CANVAS_X + CANVAS_W, topPos + CANVAS_Y + CANVAS_H);
@@ -679,19 +677,18 @@ public final class OpticalScreen extends AbstractContainerScreen<OpticalMenu> {
             g.pose().popPose();
             g.disableScissor();
             drawDetail(g, mouseX, mouseY);
-            text(g, String.format(Locale.ROOT, "%.0f%%", zoom * 100), 140, 220, DIM, 36);
+            text(g, String.format(Locale.ROOT, "%.0f%%", zoom * 100), 140, 202, DIM, 36);
         }
-        text(g, "拖动平移 · 滚轮或 +/- 缩放 · 点击元件编辑 · 光路页点击接口亮点设界 · 应用后刷新",
-                12, 240, BRASS, 416);
+        text(g, "拖动平移 · 滚轮或 +/- 缩放 · 点击元件编辑 · 光路页点击接口亮点设界",
+                12, 222, BRASS, 376);
     }
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (super.mouseClicked(mouseX, mouseY, button)) return true;
-        if (panel == null || tab == 2) return false;
+        if (panel == null || tab == 2) return super.mouseClicked(mouseX, mouseY, button);
         double mx = mouseX - leftPos, my = mouseY - topPos;
         if (mx < CANVAS_X || my < CANVAS_Y || mx >= CANVAS_X + CANVAS_W || my >= CANVAS_Y + CANVAS_H) {
-            return false;
+            return super.mouseClicked(mouseX, mouseY, button);
         }
         double wx = (mx - CANVAS_X - panX) / zoom;
         double wy = (my - CANVAS_Y - panY) / zoom;
