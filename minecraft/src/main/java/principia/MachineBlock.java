@@ -67,7 +67,7 @@ class MachineBlock extends RotatedPillarBlock implements EntityBlock {
             else if (type==ComponentType.CVT) CvtMenu.open(server,p,player);
             else if (type.pulley() || type==ComponentType.DRIVE_BELT)
                 MillTool.say(player,"用传动皮带依次点两个带轮，重复操作可拆带。这里不输送物料。");
-            else if (type == ComponentType.ROLL && !player.isShiftKeyDown()) MillMenu.open(server,p,player,hit.getLocation());
+            else if (type.roll() && !player.isShiftKeyDown()) MillMenu.open(server,p,player,hit.getLocation());
             else if (type.cutter()) CutterMenu.interact(server,p,player,type,net.minecraft.world.item.ItemStack.EMPTY);
             else MillTool.collect(server,p,player,hit.getLocation());
         }

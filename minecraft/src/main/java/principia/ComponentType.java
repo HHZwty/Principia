@@ -8,9 +8,13 @@ import net.neoforged.neoforge.registries.DeferredBlock;
 enum ComponentType {
     MOTOR, FRAME, BEARING, SHAFT, GEAR_20, GEAR_40, GEAR_60, FLYWHEEL, ROLL, BELT, MECHANICAL_SHEAR,
     SHEAR_FEED, KNIFE_ROTOR, FINE_GEAR_30, FINE_GEAR_60,
-    SMALL_PULLEY, PULLEY, LARGE_PULLEY, DRIVE_BELT, CVT, LOAD_BENCH;
+    SMALL_PULLEY, PULLEY, LARGE_PULLEY, DRIVE_BELT, CVT, LOAD_BENCH, TOOTHED_ROLL;
     DeferredBlock<MachineBlock> block;
     String id() { return name().toLowerCase(Locale.ROOT); }
+    boolean roll() { return this==ROLL || this==TOOTHED_ROLL; }
+    static boolean isRoll(net.minecraft.world.level.block.state.BlockState state) {
+        return state.getBlock() instanceof MachineBlock block && block.type.roll();
+    }
     boolean pulley() { return this==SMALL_PULLEY || this==PULLEY || this==LARGE_PULLEY; }
     boolean cutter() { return this==MECHANICAL_SHEAR || this==SHEAR_FEED || this==KNIFE_ROTOR; }
     boolean horizontalFeed() { return this==BELT || this==MECHANICAL_SHEAR || this==SHEAR_FEED; }
@@ -36,6 +40,7 @@ enum ComponentType {
             case FLYWHEEL -> Part.flywheel(axis, 1500);
             case MECHANICAL_SHEAR -> Part.shear(axis==Axis.Y ? Axis.X : axis);
             case BELT -> Part.belt(axis==Axis.Y ? Axis.X : axis,.25);
+            case TOOTHED_ROLL -> Part.roll(axis,.49,true);
             case ROLL -> Part.roll(axis, .49, false);
         };
     }

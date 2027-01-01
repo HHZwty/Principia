@@ -84,6 +84,14 @@ for i,angle in enumerate((0,22.5,45,-22.5)):
 box([7,.44,.15],[9,15.56,.26],'brass')
 for y in (.1,15.72): box([3,y,3],[13,y+.18,13],'slate')
 finish('roll')
+# An indexed knurled sleeve, within the same nominal outer diameter.
+axle()
+cylinder(7,.28,15.72,'slate')
+for angle in (0,22.5,45,-22.5):
+    for a,b in ((7.75,.62),(.62,7.75)):
+        box([8-a,.5,8-b],[8+a,15.5,8+b],'steel',angle)
+for y in (.18,15.5): cylinder(6,y,y+.3,'brass')
+finish('toothed_roll')
 # Metering drum and counterknife. One full-width edge on the upper shaft.
 axle(); cylinder(7.03,1.3,14.7,'slate')
 for y in (1,12.8): cylinder(7.14,y,y+2.2,'teal')
@@ -202,7 +210,7 @@ box([2,2,2],[14,14,14],'teal'); box([3,3,3],[13,13,13],'dark')
 box([5,5,0],[11,11,1.5],'signal'); box([5,11,0],[11,13,3],'brass')
 box([4,4,5],[12,12,11],'iron'); finish('optical_processor')
 
-names={'load_bench':('机械负载台','Mechanical Load Bench'),'tachometer':('转速表','Tachometer'),'torque_meter':('扭矩表','Torque Meter'),
+names={'toothed_roll':('齿面轧辊','Toothed Roll'),'load_bench':('机械负载台','Mechanical Load Bench'),'tachometer':('转速表','Tachometer'),'torque_meter':('扭矩表','Torque Meter'),
  'power_meter':('功率计','Power Meter'),'cvt':('无级变速箱','Continuously Variable Transmission'),
  'cvt_plan':('无级变速试车台搭建图','CVT Test Bench Plan'),
  'mill_plan':('试验轧机搭建图','Rolling Mill Plan'),'wrench':('观察扳手','Inspection Wrench'),

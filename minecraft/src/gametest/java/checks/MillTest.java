@@ -179,6 +179,46 @@ public final class MillTest {
         }
     }
 
+    @GameTest(template="empty",templateNamespace="principia_test",timeoutTicks=100)
+    public static void firstPlate(GameTestHelper h) {
+        var level=h.getLevel();
+        var p=h.makeMockServerPlayerInLevel();
+        p.setGameMode(GameType.CREATIVE);
+        var plan=new ItemStack(item("mill_plan"));
+        p.setItemInHand(InteractionHand.MAIN_HAND,plan);
+        for(int i=0;i<2;i++) plan.use(level,p,InteractionHand.MAIN_HAND);
+        var inv=p.getInventory();
+        h.assertTrue(inv.countItem(net.minecraft.world.item.Items.WRITTEN_BOOK)==1,"Guide missing or duplicated");
+        var manual=inv.items.stream().filter(s->s.is(net.minecraft.world.item.Items.WRITTEN_BOOK)).findFirst().orElseThrow();
+        h.assertTrue(manual.get(net.minecraft.core.component.DataComponents.WRITTEN_BOOK_CONTENT).pages().size()==6,"Guide pages");
+        var site=h.absolutePos(new BlockPos(7,3,7));
+        var cp=new ChunkPos(site);
+        var roll=new BlockPos(Math.clamp(site.getX(),cp.getMinBlockX()+3,cp.getMaxBlockX()-1),site.getY(),
+                Math.clamp(site.getZ(),cp.getMinBlockZ()+2,cp.getMaxBlockZ()-2));
+        p.setPos(roll.getX()+.5,roll.getY(),roll.getZ()-3.5);
+        for(int x=-3;x<=1;x++) for(int z=-2;z<=2;z++) level.setBlockAndUpdate(roll.offset(x,-1,z),Blocks.STONE.defaultBlockState());
+        use(p,roll.below(),"mill_plan",false);
+        use(p,roll,null,false);
+        var old=p.containerMenu;
+        for(var at:java.util.List.of(roll,roll.above()))
+            level.setBlockAndUpdate(at,net.minecraft.world.level.block.Block.byItem(item("toothed_roll")).defaultBlockState());
+        h.assertTrue(!old.stillValid(p),"Old smooth roller panel survived replacement");
+        p.closeContainer();
+        h.runAtTickTime(8,()->{
+            use(p,roll,null,false);
+            h.assertTrue(p.containerMenu!=p.inventoryMenu && p.containerMenu.stillValid(p),"Toothed roll console");
+            h.assertTrue(p.containerMenu.clickMenuButton(p,9),"Enable automatic feeding");
+            p.closeContainer();
+            h.assertTrue(observe(h,level,roll,0,1).contains("齿面轧辊"),"Roll identification");
+            var input=level.getCapability(net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK,roll,Direction.NORTH);
+            h.assertTrue(input!=null && input.insertItem(0,new ItemStack(item("hot_billet")),false).isEmpty(),"Toothed intake");
+        });
+        h.runAtTickTime(65,()->{
+            h.assertTrue(drops(level,roll.south(),"steel_plate_20mm")==1,"Toothed roll did not deliver one plate");
+            h.succeed();
+        });
+    }
+
     @GameTest(template="empty",templateNamespace="principia_test",timeoutTicks=60)
     public static void opticalTelemetry(GameTestHelper h) {
         var level=h.getLevel();

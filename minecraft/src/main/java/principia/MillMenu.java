@@ -161,7 +161,7 @@ final class MillMenu extends AbstractContainerMenu {
         if (server == null) return true;
         if (player != inv.player || !player.isCreative() || player.level() != server || !server.hasChunkAt(roll)
                 || player.distanceToSqr(roll.getX()+.5,roll.getY()+.5,roll.getZ()+.5)>64
-                || !server.getBlockState(roll).is(ComponentType.ROLL.block.get())) return false;
+                || !ComponentType.isRoll(server.getBlockState(roll))) return false;
         for (var segment:segments)
             if (segment==null || segment.isRemoved() || server.getBlockEntity(segment.getBlockPos())!=segment) return false;
         Workshop w=of(server).at(roll);

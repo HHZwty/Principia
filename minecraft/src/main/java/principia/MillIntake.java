@@ -24,7 +24,7 @@ final class MillIntake implements IItemHandler {
     }
     static void register(RegisterCapabilitiesEvent event) {
         event.registerBlock(Capabilities.ItemHandler.BLOCK,(level,p,state,be,side) ->
-                level instanceof ServerLevel server ? new MillIntake(server,p,side) : null,ComponentType.ROLL.block.get(),ComponentType.BELT.block.get(),ComponentType.MECHANICAL_SHEAR.block.get(),ComponentType.SHEAR_FEED.block.get(),ComponentType.KNIFE_ROTOR.block.get());
+                level instanceof ServerLevel server ? new MillIntake(server,p,side) : null,ComponentType.ROLL.block.get(),ComponentType.TOOTHED_ROLL.block.get(),ComponentType.BELT.block.get(),ComponentType.MECHANICAL_SHEAR.block.get(),ComponentType.SHEAR_FEED.block.get(),ComponentType.KNIFE_ROTOR.block.get());
     }
     static boolean accept(Workshop w,Nip nip,MillControl c,ItemStack stack,boolean simulate) {
         Steel input=Steel.read(stack);
@@ -62,7 +62,7 @@ final class MillIntake implements IItemHandler {
             if (!simulate) data.setDirty();
             return stack.copyWithCount(stack.getCount()-1);
         }
-        if (!level.getBlockState(roll).is(ComponentType.ROLL.block.get())) return stack;
+        if (!ComponentType.isRoll(level.getBlockState(roll))) return stack;
         // On a shared roll use the actual inlet face, not the first nip in scan order.
         Nip n=null;
         for (Nip candidate:w.nips()) {

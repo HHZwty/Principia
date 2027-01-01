@@ -32,6 +32,11 @@ final class MillTool extends Item {
     }
     @Override public void appendHoverText(ItemStack stack, TooltipContext context, java.util.List<Component> lines,
                                            net.minecraft.world.item.TooltipFlag flag) {
+        if (mode==Mode.BUILD) {
+            lines.add(Component.literal("右键平地搭轧机 · 预留 5 × 3 × 2 格"));
+            lines.add(Component.literal("主手右键空气领取《第一块钢板》").withStyle(net.minecraft.ChatFormatting.AQUA));
+            return;
+        }
         if (mode==Mode.CVT_PLAN) {
             lines.add(Component.literal("右键平地 · 电机 → 变速箱 → 飞轮 · 潜行搭负载台"));
             lines.add(Component.literal("空手右键中间箱体调速 · 黄入青出 · 可输入 4/3").withStyle(net.minecraft.ChatFormatting.AQUA));
@@ -63,6 +68,10 @@ final class MillTool extends Item {
     }
     @Override public net.minecraft.world.InteractionResultHolder<ItemStack> use(net.minecraft.world.level.Level level,Player player,net.minecraft.world.InteractionHand hand) {
         ItemStack held=player.getItemInHand(hand);
+        if (mode==Mode.BUILD && hand==net.minecraft.world.InteractionHand.MAIN_HAND && player.isCreative()) {
+            if (!level.isClientSide()) FieldGuide.give(player);
+            return net.minecraft.world.InteractionResultHolder.sidedSuccess(held,level.isClientSide());
+        }
         if (hand!=net.minecraft.world.InteractionHand.MAIN_HAND || (mode!=Mode.FEED && mode!=Mode.SHEAR))
             return super.use(level,player,hand);
         if (!level.isClientSide()) {
@@ -107,7 +116,7 @@ final class MillTool extends Item {
             if (mode == Mode.INSPECT) inspect(level,p,player,state,w,nip);
             else if (state.getBlock() instanceof MachineBlock b && b.type.cutter()) CutterMenu.interact(level,p,player,b.type,ctx.getItemInHand());
             else if (state.getBlock() instanceof MachineBlock b && b.type.horizontalFeed()) Conveyor.use(level,w,pos(p),player,ctx.getItemInHand());
-            else if (nip == null) say(player,"请点两根平行光面辊中的任意一根。辊轴须同向，部件须在同一区块。");
+            else if (nip == null) say(player,"请点两根平行轧辊中的任意一根。辊轴须同向，部件须在同一区块。");
             else if (player.isShiftKeyDown()) MillOutput.take(level,w,nip,player);
             else feed(level,player,w,nip,ctx.getItemInHand());
         }
@@ -288,7 +297,7 @@ final class MillTool extends Item {
                     sign==0?"无动力":"出口 "+block(w.port(belt,sign).pos()).toShortString(),
                     d.reading().state()==Workshop.State.OUTPUT_BLOCKED?"检查下游动力、方向、自动送料和辊隙":d.action());
         }
-        if (b.type == ROLL && n == null) say(player,"未找到配对辊，请检查轴向、平行位置和区块边界。");
+        if (b.type.roll() && n == null) say(player,"未找到配对辊，请检查轴向、平行位置和区块边界。");
         if (n == null) return;
         var control=of(level).control(n);
         Lane lane=Lane.of(n);
@@ -319,7 +328,7 @@ final class MillTool extends Item {
         }
         Nip n = find(w,p,hit);
         if (n == null) {
-            say(player,"请空手右键成对的光面轧辊打开面板。拆机退料会自动掉出。");
+            say(player,"请空手右键成对的轧辊打开面板。拆机退料会自动掉出。");
             return;
         }
         MillOutput.take(level,w,n,player);
@@ -360,6 +369,6 @@ final class MillTool extends Item {
             if (!player.getInventory().contains(stack) && player.getInventory().getFreeSlot() >= 0) player.getInventory().add(stack.copyWithCount(tool==Principia.BILLET.get() ? 8 : tool==Principia.PLATE.get() ? 2 : 1));
         }
         if (rotary) say(player,"旋剪已搭好。空手右键开面板，持板右键送料 · 北进南出。空仓后换细齿轮：下 60 上 30，500 → 250 mm。");
-        else say(player,"轧机已搭好。空手右键银色辊打开面板，热钢坯右键送料，钢板自动掉出。");
+        else say(player,"轧机已搭好。空手右键银色辊打开面板，热钢坯右键送料，钢板自动掉出。手持图纸右键空气领取指南。");
     }
 }
