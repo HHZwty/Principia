@@ -110,8 +110,7 @@ final class FactoryData extends SavedData {
         var c=control(n);
         // FINISH refuses new pieces, not the leading edge of a piece already in this train.
         boolean continuation=w.nipAt(from)!=null && !out.equals(w.port(from,sign)) && w.sameTrain(w.nipAt(from),n);
-        if (!c.auto || !c.ready(w,n,continuation) || c.sign(w,n)!=sign || Steel.from(piece)==null
-                || Steel.gauge(piece)<=Math.round(w.gapM(to).orElseThrow()*10000)) return false;
+        if (c.refusal(w,n,sign,piece,continuation)!=null) return false;
         c.receiving(sign);
         return true;
     }

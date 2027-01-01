@@ -1105,13 +1105,13 @@ public final class MillTest {
         });
         h.runAtTickTime(957,()->{
             String state=observe(h,level,roll.north(),0,15);
-            h.assertTrue(state.contains("带速") && state.contains("出口受阻") && state.contains("机械输送带"),"Disabled receiver accepted: "+state);
+            h.assertTrue(state.contains("带速") && state.contains("出口受阻 · 轧机未开自动送料") && state.contains("机械输送带"),"Disabled receiver accepted: "+state);
             use(p,roll,null,false);
             h.assertTrue(p.containerMenu.clickMenuButton(p,9),"Enable belt intake");
             p.closeContainer();
         });
         h.runAtTickTime(1040,()->{
-            h.assertTrue(drops(level,exit,"steel_plate_20mm")==0 && observe(h,level,exit,0,8).contains("出口受阻"),"Belt bypassed wall");
+            h.assertTrue(drops(level,exit,"steel_plate_20mm")==0 && observe(h,level,exit,0,8).contains("出口受阻 · 前方有方块"),"Belt bypassed wall");
             level.removeBlock(exit.south(),false);
         });
         h.runAtTickTime(1046,()->{
@@ -1127,7 +1127,7 @@ public final class MillTest {
         var loose=new net.minecraft.world.entity.item.ItemEntity(level,inlet.getX()+.5,inlet.getY()+1.1,
                 inlet.getZ()+.5,new ItemStack(item("hot_billet")));
         h.runAtTickTime(1082,()->{
-            h.assertTrue(observe(h,level,roll.north(),0,8).contains("出口受阻"),"Too-thin input passed");
+            h.assertTrue(observe(h,level,roll.north(),0,8).contains("料厚 10.0 ≤ 辊隙 20.0 mm"),"Too-thin input passed");
             use(p,roll.north(),null,false);
             h.assertTrue(p.getInventory().countItem(item("cut_steel_plate_10mm"))==1,"Manual belt recovery");
             h.assertTrue(drops(level,inlet,"hot_billet")==0,"Uncollected billet before belt test at "+inlet);

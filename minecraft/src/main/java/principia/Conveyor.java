@@ -20,6 +20,36 @@ final class Conveyor {
         int actual=(int)Math.signum(w.speed(lane.pos()));
         return k*(actual==0 ? w.commandedSign(lane.pos()) : actual);
     }
+    static String blockage(ServerLevel level,Workshop w,Lane belt,int sign,Workshop.Reading reading) {
+        if (sign==0 || w.speed(belt.pos())==0) return "输送带已停转";
+        if (sign!=sign(w,belt)) return "输送带逆向 · 请取回";
+        Lane to=w.receiver(belt,sign);
+        var data=of(level);
+        if (to==null) {
+            Pos out=w.port(belt,sign).pos();
+            if (!ChunkSafety.resident(level,out)) return "邻区块未加载";
+            if (!ChunkSafety.sameChunk(belt.pos(),out)
+                    && level.getBlockState(block(out)).getBlock() instanceof MachineBlock) return "跨区块无法直连";
+            if (ComponentType.isRoll(level.getBlockState(block(out)))) return "未对准辊隙 · 扳手查入口";
+            return MillOutput.clear(level,block(out)) ? "等待出口空闲" : "前方有方块";
+        }
+        if (w.holdCause(to.pos())!=null) return "下游区块联锁";
+        if (w.reserved(to) || w.read(to).orElseThrow().piece().isPresent()) return "下游已占用";
+        Nip n=w.nipAt(to);
+        if (n!=null && reading.piece().isPresent()) {
+            var c=data.lookup(n);
+            if (c==null) return "轧机未开自动送料";
+            String reason=c.refusal(w,n,sign,reading.piece().get(),false);
+            if (MillControl.THIN.equals(reason)) return "料厚 "+Steel.mm(Steel.gauge(reading.piece().get()))
+                    +" ≤ 辊隙 "+Steel.mm((int)Math.round(w.gapM(to).orElseThrow()*10000))+" mm";
+            if (reason!=null) return reason;
+        } else if (n==null) {
+            if (!data.canReceive(to.pos())) return "下游停机或未开自动送料";
+            if (w.speed(to.pos())==0) return "下游未转动";
+            if (sign(w,to)!=sign) return "下游输送方向相反";
+        }
+        return "等待下游接料";
+    }
     static boolean accept(Workshop w,Lane lane,ItemStack stack,boolean simulate) {
         Steel steel=Steel.read(stack);
         int dir=sign(w,lane);

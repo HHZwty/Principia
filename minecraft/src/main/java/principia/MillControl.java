@@ -32,10 +32,33 @@ final class MillControl {
         return ready(w,n,false);
     }
     boolean ready(Workshop w, Nip n,boolean finishingStrip) {
+        return unavailable(w,n,finishingStrip)==null;
+    }
+    private String unavailable(Workshop w,Nip n,boolean finishingStrip) {
         Lane lane=Lane.of(n);
-        return w.holdCause(lane.pos())==null && (mode==Mode.RUN || finishingStrip && mode==Mode.FINISH) && !w.reserved(lane)
-                && n.a().supported() && n.b().supported() && sign(w,n)!=0
-                && w.read(lane).orElseThrow().piece().isEmpty() && pending(w,n)==null;
+        if (w.holdCause(lane.pos())!=null) return "轧机区块联锁";
+        if (mode==Mode.EMERGENCY) return "轧机急停 · 复位后启动";
+        if (mode==Mode.STOP) return "轧机未启动";
+        if (mode==Mode.FINISH && !finishingStrip) return "轧机收尾停机";
+        if (w.reserved(lane)) return "辊隙已被连轧占用";
+        if (!n.a().supported() || !n.b().supported()) return "轧辊缺少支撑";
+        if (sign(w,n)==0) return "检查双辊动力与旋向";
+        if (w.read(lane).orElseThrow().piece().isPresent()) return "辊隙已有工件";
+        return pending(w,n)==null ? null : "轧机出口有积料";
+    }
+
+    static final String THIN="来料不厚于辊隙";
+    // Shared by dispatch and read-only belt diagnostics. Only dispatch records the batch sign.
+    String refusal(Workshop w,Nip n,int direction,industry.core.Workpiece piece,boolean continuation) {
+        if (!auto) return "轧机未开自动送料";
+        String reason=unavailable(w,n,continuation);
+        if (reason!=null) return reason;
+        if (sign(w,n)!=direction) return "带子对着轧机出口";
+        if (Steel.from(piece)==null) return "轧机不接受该工件";
+        int gap=(int)Math.round(w.gapM(Lane.of(n)).orElseThrow()*10000);
+        int gauge=Steel.gauge(piece);
+        if (gauge<=gap) return THIN;
+        return null;
     }
     Workshop.Output pending(Workshop w, Nip nip) {
         Lane exit=exit(nip);

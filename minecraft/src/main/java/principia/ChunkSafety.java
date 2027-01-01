@@ -46,7 +46,7 @@ final class ChunkSafety {
         w.setInterlocks(stops);
     }
 
-    private static boolean sameChunk(Pos a,Pos b) {
+    static boolean sameChunk(Pos a,Pos b) {
         return (a.x()>>4)==(b.x()>>4) && (a.z()>>4)==(b.z()>>4);
     }
 

@@ -291,11 +291,12 @@ final class MillTool extends Item {
         }
         if (b.type == BELT) {
             Lane belt=Conveyor.lane(w,pos(p));
-            int sign=Conveyor.sign(w,belt);
+            int sign=w.batchDirection(belt);
+            if (sign==0) sign=Conveyor.sign(w,belt);
             var d=w.diagnose(belt).orElseThrow();
             say(player,"带速 %.2f m/s · %s · %s",Math.abs(omega)*b.part(state).radius(),
                     sign==0?"无动力":"出口 "+block(w.port(belt,sign).pos()).toShortString(),
-                    d.reading().state()==Workshop.State.OUTPUT_BLOCKED?"检查下游动力、方向、自动送料和辊隙":d.action());
+                    d.reading().state()==Workshop.State.OUTPUT_BLOCKED?Conveyor.blockage(level,w,belt,sign,d.reading()):d.action());
         }
         if (b.type.roll() && n == null) say(player,"未找到配对辊，请检查轴向、平行位置和区块边界。");
         if (n == null) return;

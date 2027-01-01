@@ -328,7 +328,7 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
         else if (!w.powered(p)) status=noPower;
         else if (reading.state()==Workshop.State.WRONG_DIRECTION) status="逆向 · 请取回";
         else if (scrapBlocked) status="下方余料口受阻";
-        else if (blocked) status="出口受阻";
+        else if (blocked) status=shear || rotary ? "出口受阻" : "出口受阻 · "+Conveyor.blockage(level,w,lane,sign,reading);
         else if (w.reserved(lane)) status="连轧占用 · 上游退料";
         else if (reading.piece().isEmpty()) status=shear || rotary?"空仓":"空带";
         else if (reading.state()==Workshop.State.STALLED) status="堵转 · 检查扭矩";
@@ -338,7 +338,7 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
         rows.add(new Row(fault?ALERT:PATH.color,status,status,fault?7:4));
         rows.add(new Row(PATH.color,"入口 "+inlet.toShortString(),"",0));
         rows.add(new Row(blocked?ALERT:PATH.color,"出口 "+exit.toShortString(),"",0));
-        if (blocked) rows.add(new Row(ALERT,shear?"查前方出料口及下方余料口":"查下游动力、方向、自动送料与辊隙","",0));
+        if (blocked && (shear || rotary)) rows.add(new Row(ALERT,shear?"查前方出料口及下方余料口":"查下游动力、方向、自动送料与辊隙","",0));
         return new Path(block(p),Direction.UP,direction(lane.axis(),sign),inlet,exit,blocked,null);
     }
     private static Path inspect(ServerLevel level,FactoryData data,Workshop w,BlockHitResult hit,List<Row> rows) {
