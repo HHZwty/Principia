@@ -23,7 +23,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 /** 光学网络面板的服务端权威：只按锚点所在网络解析，不接收客户端坐标。 */
 final class OpticalMenu extends AbstractContainerMenu {
     static final int SETTING = 1000, TURN = 2000, BREAK_STAGE = 3000, BREAK_APPLY = 4000,
-            BREAK_DISCARD = 4001, BOUNDARY_STAGE = 5000, ACTION_LIMIT = 512;
+            BREAK_DISCARD = 4001, REFRESH = 4002, BOUNDARY_STAGE = 5000, ACTION_LIMIT = 512;
     private final BlockPos seed;
     private final Inventory inv;
     private final ServerLevel server;
@@ -67,15 +67,17 @@ final class OpticalMenu extends AbstractContainerMenu {
         OpticalWorld world = OpticalData.of(server).lookup(seed);
         if (world == null) return;
         world.commit();
+        Optional<OpticalWorld.Network> full = world.networkAt(OpticalData.pos(seed));
         Optional<OpticalWorld.Segment> segment = world.segmentAt(OpticalData.pos(seed));
-        if (segment.isEmpty()) return;
+        if (full.isEmpty() || segment.isEmpty()) return;
         long signature = signature(segment.get());
         if (signature != lastSignature) {
             pendingBreaks.clear();
             pendingBoundaries.clear();
             lastSignature = signature;
         }
-        OpticalPanel panel = OpticalPanel.of(containerId, world, segment.get(), pendingBreaks, pendingBoundaries);
+        OpticalPanel panel = OpticalPanel.of(containerId, world, full.get(), segment.get(),
+                pendingBreaks, pendingBoundaries);
         if (inv.player instanceof ServerPlayer player) PacketDistributor.sendToPlayer(player, panel);
         lastSent = server.getGameTime();
     }
@@ -139,6 +141,13 @@ final class OpticalMenu extends AbstractContainerMenu {
             sendPanel();
             return true;
         }
+        if (id == REFRESH) {
+            pendingBreaks.clear();
+            pendingBoundaries.clear();
+            lastSent = -1;
+            sendPanel();
+            return true;
+        }
         if (id == BREAK_APPLY) {
             if (pendingBreaks.isEmpty() && pendingBoundaries.isEmpty()) return false;
             for (int linkIndex : pendingBreaks) {
@@ -173,7 +182,9 @@ final class OpticalMenu extends AbstractContainerMenu {
             turn = false;
             index = id - SETTING;
         } else return false;
-        List<OpticalWorld.Member> members = segment.get().members();
+        Optional<OpticalWorld.Network> full = world.networkAt(OpticalData.pos(seed));
+        if (full.isEmpty()) return false;
+        List<OpticalWorld.Member> members = full.get().members();
         if (index < 0 || index >= members.size()) return false;
         Pos pos = members.get(index).pos();
         BlockPos at = OpticalData.block(pos);
