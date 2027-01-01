@@ -107,12 +107,35 @@ for i, lamp in enumerate(('signal','dim','boost')):
     box([5,7,-.05],[11,9,16.05],lamp); box([-.05,7,5],[16.05,9,11],lamp)
     cylinder(5,.15,15.85,'stripe'); box([5,0,5],[11,16,11],'iron'); finish(['motor','motor_low','motor_boost'][i])
 
+# 光学方块：模型正面朝北，blockstate 以 multipart 按 facing 旋转。
+box([2,2,2],[14,14,14],'slate'); box([3,3,3],[13,13,13],'teal')
+for x in (4,12):
+    for y in (4,12): box([x,y,2],[x+1.5,y+1.5,14],'brass')
+box([5,5,0],[11,11,2],'signal'); finish('optical_source')
+box([2,2,2],[14,14,14],'slate'); box([3,3,3],[13,13,13],'dark')
+box([4,4,7],[12,12,9],'steel',45); box([5,5,5],[11,11,11],'brass'); finish('optical_mirror')
+box([2,2,2],[14,14,14],'teal'); box([3,3,3],[13,13,13],'dark')
+box([4,4,7],[12,12,9],'steel',45); box([4,4,4],[12,12,6],'signal'); finish('optical_splitter')
+box([2,2,2],[14,14,14],'slate'); box([3,3,3],[13,13,13],'dark')
+box([4,4,0],[12,12,2],'boost'); box([5,5,2],[11,11,4],'signal'); finish('optical_filter')
+box([2,2,2],[14,14,14],'slate'); cylinder(5.4,3,13,'dark'); cylinder(4.2,3.5,12.5,'signal')
+box([4,4,0],[12,12,2.5],'teal'); finish('optical_lens')
+box([2,2,2],[14,14,14],'dark'); box([3,3,3],[13,13,13],'teal')
+box([5,5,0],[11,11,2],'signal'); box([4,11,2],[12,12,6],'brass'); finish('optical_sensor')
+box([1,1,1],[15,15,15],'dark')
+for y in (3,7,11): box([2,y,2],[14,y+1,14],'iron')
+box([1,7,1],[15,9,15],'steel'); finish('optical_absorber')
+box([2,2,2],[14,14,14],'teal'); box([3,3,3],[13,13,13],'dark')
+box([5,5,0],[11,11,1.5],'signal'); box([5,11,0],[11,13,3],'brass')
+box([4,4,5],[12,12,11],'iron'); finish('optical_processor')
+
 names={'mill_plan':('试验轧机搭建图','Rolling Mill Plan'),'wrench':('观察扳手','Inspection Wrench'),
  'engineer_goggles':('工程师护目镜',"Engineer's Goggles"),
  'identification_module':('基础识别模块','Identification Module'),
  'kinematics_module':('运动学模块','Kinematics Module'),
  'dynamics_module':('动力学模块','Dynamics Module'),
  'structure_module':('结构分析模块','Structure Analysis Module'),
+ 'optical_module':('光学显示拓展模块','Optical Display Module'),
  'rolled_steel':('旧版非标钢板','Legacy Rolled Steel'),
  'hand_shear':('手动剪板器','Hand Plate Shear'),
  'cut_steel_plate_10mm':('标准钢板 · 10 mm','Standard Steel Plate · 10 mm'),
@@ -122,10 +145,23 @@ names={'mill_plan':('试验轧机搭建图','Rolling Mill Plan'),'wrench':('观�
  'steel_plate_10mm':('长钢板 · 10 mm','Long Steel Plate · 10 mm'),'motor':('创造动力源','Creative Motor'),
  'belt':('机械输送带','Mechanical Conveyor'),
  'frame':('支撑机架','Support Frame'),'bearing':('轴承','Bearing'),'shaft':('传动轴','Shaft'),
- 'flywheel':('飞轮','Flywheel'),'roll':('光面轧辊','Smooth Roll')}
+ 'flywheel':('飞轮','Flywheel'),'roll':('光面轧辊','Smooth Roll'),
+ 'optical_source':('光学光源','Optical Source'),'optical_mirror':('反射镜','Mirror'),
+ 'optical_splitter':('分光器','Beam Splitter'),'optical_filter':('滤光片','Optical Filter'),
+ 'optical_lens':('透镜','Lens'),'optical_sensor':('光学传感器','Optical Sensor'),
+ 'optical_absorber':('光吸收体','Optical Absorber'),'optical_processor':('光学工艺头','Optical Process Head'),
+ 'optical_breakpoint':('光路断点器','Optical Breakpoint Tool')}
 for n in (20,40,60): names['gear_'+str(n)]=(f'{n} 齿齿轮',f'{n}-Tooth Gear')
 for name in names:
     if name in models:
+        if name.startswith('optical_'):
+            facing_rot={'north':{},'east':{'y':90},'south':{'y':180},'west':{'y':270},
+                        'up':{'x':270},'down':{'x':90}}
+            parts=[{'when':{'facing':face},'apply':{'model':'principia:block/'+name,**rot}}
+                   for face,rot in facing_rot.items()]
+            save('blockstates/'+name+'.json',{'multipart':parts})
+            save('models/item/'+name+'.json',{'parent':'principia:block/'+name,'display':{'gui':{'rotation':[40,35,0],'translation':[0,0,0],'scale':[.66]*3}}})
+            continue
         variants={}
         for axis,transform in [('x',{'x':90,'y':90}),('y',{}),('z',{'x':90})]:
             if name=='belt': transform={'y':90} if axis=='z' else {}
@@ -184,7 +220,7 @@ for x in (1,9):
     d.line((x+1,6,x+1,8),'#63ece3'); d.line((x+2,6,x+3,6),'#d8ffff')
     d.point((x+3,8),'#59bbb8'); d.line((x+2,10,x+3,10),'#ffb765')
 png('item/engineer_goggles',im)
-for name,color in [('identification','#93dfff'),('kinematics','#60e4c6'),('dynamics','#ffc373'),('structure','#c7adff')]:
+for name,color in [('identification','#93dfff'),('kinematics','#60e4c6'),('dynamics','#ffc373'),('structure','#c7adff'),('optical','#8de6ff')]:
     im,d=icon()
     for x in range(3,14,3): d.rectangle((x,1,x+1,14),'#e4ad66')
     d.rounded_rectangle((1,2,14,13),radius=2,fill='#466274',outline=ink)
@@ -195,6 +231,14 @@ for name,color in [('identification','#93dfff'),('kinematics','#60e4c6'),('dynam
         d.arc((5,5,10,10),5,290,color); d.polygon([(8,7),(10,4),(10,7)],color)
     elif name=='dynamics':
         d.polygon([(8,4),(5,8),(8,8),(6,11),(11,7),(8,7),(10,4)],color)
-    else:
+    elif name=='structure':
         d.line((5,10,5,6,10,6,10,10),color); d.line((5,10,10,6),color); d.line((4,10,11,10),color)
+    else:
+        d.ellipse((4,5,9,10),outline=color); d.line((9,7,13,7),color,2)
+        d.line((10,4,13,4),color); d.line((10,10,13,10),color); d.point((5,7),color)
     png('item/'+name+'_module',im)
+
+# 光路断点器：一条光路加两个铜色断点标记。
+im,d=icon(); d.line((2,13,11,4),'#73e3dd',3); d.line((2,13,11,4),'#d7ffff',1)
+d.rectangle((4,8,7,11),'#d79540',ink); d.rectangle((8,4,11,7),'#d79540',ink)
+d.line((5,9,6,10),'#ffe3a2'); d.line((9,5,10,6),'#ffe3a2'); png('item/optical_breakpoint',im)

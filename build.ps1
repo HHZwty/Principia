@@ -30,6 +30,9 @@ try {
                 Invoke-JdkTool java @('-Xms256m','-Xmx1g','-cp',"$classes$([IO.Path]::PathSeparator)$checks","industry.core.$($runs[$k])")
             }
         }
+        if ($Task -eq 'all' -or $Task -eq 'test') {
+            Invoke-JdkTool java @('-Xms256m','-Xmx1g','-cp',"$classes$([IO.Path]::PathSeparator)$checks",'industry.optics.OpticalRegression')
+        }
     }
 } finally {
     if ($out -and (Test-Path -LiteralPath $out)) {

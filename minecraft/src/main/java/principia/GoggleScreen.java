@@ -10,7 +10,7 @@ import static principia.Goggles.MODULES;
 final class GoggleScreen extends AbstractContainerScreen<GoggleMenu> {
     private final Button[] toggles=new Button[MODULES.length];
     GoggleScreen(GoggleMenu menu,Inventory inv,Component title) {
-        super(menu,inv,title); imageWidth=274; imageHeight=194;
+        super(menu,inv,title); imageWidth=274; imageHeight=230;
     }
     @Override protected void init() {
         super.init();
@@ -29,16 +29,16 @@ final class GoggleScreen extends AbstractContainerScreen<GoggleMenu> {
     }
     @Override protected void renderBg(GuiGraphics g,float partial,int mx,int my) {
         int x=leftPos,y=topPos;
-        g.fill(x,y,x+274,y+194,0xff0c151d);
-        g.fill(x+1,y+1,x+273,y+193,0xff536b76);
-        g.fill(x+2,y+2,x+272,y+192,0xff192933);
+        g.fill(x,y,x+274,y+230,0xff0c151d);
+        g.fill(x+1,y+1,x+273,y+229,0xff536b76);
+        g.fill(x+2,y+2,x+272,y+228,0xff192933);
         g.fill(x+2,y+2,x+272,y+26,0xff23434a);
         g.fill(x+2,y+26,x+272,y+28,0xffca8e49);
     }
     @Override protected void renderLabels(GuiGraphics g,int mx,int my) {
         g.renderItem(Principia.GOGGLES.get().getDefaultInstance(),10,6);
         g.drawString(font,"工程师护目镜  /  模块装配",32,10,0xffedf6f4,false);
-        g.drawString(font,"HUD   "+Integer.bitCount(menu.installed())+" / 4",206,10,0xff70e5da,false);
+        g.drawString(font,"HUD   "+Integer.bitCount(menu.installed())+" / "+MODULES.length,206,10,0xff70e5da,false);
         for (var m:MODULES) {
             int y=34+m.ordinal()*33;
             boolean on=m.in(menu.installed());
@@ -49,6 +49,6 @@ final class GoggleScreen extends AbstractContainerScreen<GoggleMenu> {
             g.drawString(font,m.description,42,y+17,0xffadbfca,false);
             if (on) g.drawString(font,"ON",178,y+4,m.color,false);
         }
-        g.drawString(font,menu.full()?"背包已满，模块还在镜内。":"从背包装卸  ·  关闭后右键佩戴，准星对准零件",12,174,menu.full()?0xffffb35e:0xffa5c5cc,false);
+        g.drawString(font,menu.full()?"背包已满，模块还在镜内。":"从背包装卸  ·  关闭后右键佩戴，准星对准零件",12,212,menu.full()?0xffffb35e:0xffa5c5cc,false);
     }
 }
