@@ -36,7 +36,7 @@ final class OpticalBreakTool extends Item {
         }
         BlockPos p = ctx.getClickedPos();
         BlockState state = level.getBlockState(p);
-        if (!(state.getBlock() instanceof OpticalBlock)) {
+        if (!OpticalData.isOpticalBlock(state.getBlock())) {
             MillTool.say(player, "请对着光学方块的光束出射面右键。");
             return InteractionResult.CONSUME;
         }

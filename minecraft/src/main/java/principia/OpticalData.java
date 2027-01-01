@@ -40,6 +40,22 @@ final class OpticalData extends SavedData {
         return new BlockPos(p.x(), p.y(), p.z());
     }
 
+    static boolean isOpticalBlock(net.minecraft.world.level.block.Block block) {
+        return block instanceof OpticalBlock || block instanceof OpticalCompiledBlock;
+    }
+
+    static OpticalPart partAt(ServerLevel level, BlockPos p, BlockState state) {
+        if (state.getBlock() instanceof OpticalBlock block) return block.part(state);
+        if (state.getBlock() instanceof OpticalCompiledBlock block) return block.part(level, p, state);
+        return null;
+    }
+
+    static double sourceLevelAt(ServerLevel level, BlockPos p, BlockState state, OpticalPart part) {
+        if (part.kind() != OpticalPart.Kind.SOURCE) return 0;
+        if (state.getBlock() instanceof OpticalBlock block) return block.level(state);
+        return 1;
+    }
+
     OpticalWorld lookup(BlockPos p) {
         return cells.get(ChunkPos.asLong(p));
     }
@@ -55,22 +71,32 @@ final class OpticalData extends SavedData {
 
     /** 根据方块状态登记或更新核心构件；相同的构件不会重置热量、剂量和采样状态。 */
     void sync(ServerLevel level, BlockPos p, BlockState state) {
-        if (!(state.getBlock() instanceof OpticalBlock block)) return;
+        if (!isOpticalBlock(state.getBlock())) return;
         OpticalWorld world = at(level, p);
         Pos pos = pos(p);
-        OpticalPart part = block.part(state);
+        OpticalPart part = partAt(level, p, state);
+        if (part == null) {
+            if (world.partsView().containsKey(pos)) {
+                world.remove(pos);
+                world.commit();
+                setDirty();
+            }
+            return;
+        }
         if (!part.equals(world.partsView().get(pos))) {
             world.place(pos, part);
             world.commit();
         }
-        if (block.type.isSource()) world.setSourceLevel(pos, block.level(state));
+        if (part.kind() == OpticalPart.Kind.SOURCE) {
+            world.setSourceLevel(pos, sourceLevelAt(level, p, state, part));
+        }
         setDirty();
     }
 
     /** 返回 1 表示已设置断点，2 表示已取消，0 表示该面不是有效出射连接。 */
     static int toggleBreakpoint(ServerLevel level, BlockPos p, Facing face) {
         BlockState state = level.getBlockState(p);
-        if (!(state.getBlock() instanceof OpticalBlock)) return 0;
+        if (!isOpticalBlock(state.getBlock())) return 0;
         OpticalData data = of(level);
         data.sync(level, p, state);
         OpticalWorld world = data.lookup(p);
@@ -105,18 +131,19 @@ final class OpticalData extends SavedData {
             // 外部编辑或读档后按实际方块重建结构；不把区块卸载当成拆机。
             for (Pos p : new ArrayList<>(world.partsView().keySet())) {
                 BlockState state = chunk.getBlockState(block(p));
-                if (!(state.getBlock() instanceof OpticalBlock block)) {
+                OpticalPart expected = partAt(level, block(p), state);
+                if (expected == null) {
                     world.remove(p);
                     continue;
                 }
-                OpticalPart expected = block.part(state);
                 if (!expected.equals(world.partsView().get(p))) world.place(p, expected);
             }
             world.commit();
             for (Pos p : new ArrayList<>(world.partsView().keySet())) {
                 BlockState state = chunk.getBlockState(block(p));
-                if (state.getBlock() instanceof OpticalBlock block && block.type.isSource()) {
-                    world.setSourceLevel(p, block.level(state));
+                OpticalPart expected = world.partsView().get(p);
+                if (expected != null && expected.kind() == OpticalPart.Kind.SOURCE) {
+                    world.setSourceLevel(p, sourceLevelAt(level, block(p), state, expected));
                 }
             }
             world.tick();
@@ -152,7 +179,7 @@ final class OpticalData extends SavedData {
         OpticalData data = of(level);
         if (data.lookup(at) == null) {
             BlockState state = level.getBlockState(at);
-            if (state.getBlock() instanceof OpticalBlock) data.sync(level, at, state);
+            if (isOpticalBlock(state.getBlock())) data.sync(level, at, state);
         }
         OpticalWorld world = data.lookup(at);
         Pos pos = pos(at);

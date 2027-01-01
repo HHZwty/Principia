@@ -1,0 +1,237 @@
+package principia;
+
+import industry.optics.assembly.CompiledOpticalPart;
+import industry.optics.assembly.OpticalAssemblies;
+import industry.optics.assembly.OpticalAssembly;
+import industry.optics.assembly.OpticalBlank;
+import industry.optics.assembly.OpticalConstruction;
+import industry.optics.assembly.OpticalModifier;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.SimpleMenuProvider;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.item.ItemStack;
+import net.neoforged.neoforge.network.PacketDistributor;
+
+/** 装配台的服务端权威：目录选择、槽位网格和编译预览都在服务端校验。 */
+final class OpticalAssemblyMenu extends AbstractContainerMenu {
+    static final int PREV_BLANK = 0, NEXT_BLANK = 1, PREV_MODIFIER = 2, NEXT_MODIFIER = 3,
+            ADD_SELECTED = 4, CLEAR = 5, COMPILE = 6;
+    static final int GRID_BASE = 1000, GRID_STRIDE = 16, GRID_LIMIT = 256;
+
+    private final BlockPos table;
+    private final ServerLevel server;
+    private final Inventory inv;
+    private final List<OpticalBlank> blanks = new ArrayList<>(OpticalAssemblies.blanks());
+    private final List<OpticalModifier> modifiers = new ArrayList<>(OpticalAssemblies.modifiers());
+    private final List<OpticalConstruction.PlacedModule> placements = new ArrayList<>();
+    private int blankIndex;
+    private int modifierIndex;
+    private String message = "";
+    private boolean dirty = true;
+    private long lastSent = -1;
+
+    static void open(ServerLevel level, BlockPos pos, Player player) {
+        if (!player.isCreative()) {
+            MillTool.say(player, "试玩装配台仅限创造模式。");
+            return;
+        }
+        player.openMenu(new SimpleMenuProvider((id, inventory, owner) ->
+                new OpticalAssemblyMenu(id, inventory, level, pos.immutable()),
+                Component.literal("光学装配台")));
+    }
+
+    OpticalAssemblyMenu(int id, Inventory inv) {
+        this(id, inv, null, null);
+    }
+
+    private OpticalAssemblyMenu(int id, Inventory inventory, ServerLevel level, BlockPos table) {
+        super(Principia.OPTICAL_ASSEMBLY_MENU.get(), id);
+        this.inv = inventory;
+        this.server = level;
+        this.table = table;
+    }
+
+    @Override
+    public boolean stillValid(Player player) {
+        if (server == null) return true;
+        return player == inv.player && player.isCreative() && player.level() == server
+                && server.hasChunkAt(table)
+                && server.getBlockState(table).getBlock() instanceof OpticalAssemblyTableBlock
+                && player.distanceToSqr(table.getX() + .5, table.getY() + .5, table.getZ() + .5) <= 64;
+    }
+
+    private OpticalBlank blank() {
+        return blanks.get(blankIndex);
+    }
+
+    private OpticalModifier modifier() {
+        return modifiers.get(modifierIndex);
+    }
+
+    private OpticalConstruction construction() {
+        return new OpticalConstruction(blank().id(), List.copyOf(placements),
+                blank().gridWidth(), blank().gridHeight());
+    }
+
+    private boolean fits(OpticalModifier candidate, int x, int y) {
+        OpticalBlank blank = blank();
+        if (!candidate.allowedKinds().contains(blank.kind())) return false;
+        if (x < 0 || y < 0 || x + candidate.width() > blank.gridWidth()
+                || y + candidate.height() > blank.gridHeight()) return false;
+        for (OpticalConstruction.PlacedModule placed : placements) {
+            OpticalModifier other = OpticalAssemblies.modifier(placed.modifierId());
+            boolean overlap = x < placed.x() + other.width() && placed.x() < x + candidate.width()
+                    && y < placed.y() + other.height() && placed.y() < y + candidate.height();
+            if (overlap) return false;
+        }
+        return true;
+    }
+
+    private int occupant(int x, int y) {
+        for (int i = 0; i < placements.size(); i++) {
+            OpticalConstruction.PlacedModule placed = placements.get(i);
+            OpticalModifier other = OpticalAssemblies.modifier(placed.modifierId());
+            if (x >= placed.x() && x < placed.x() + other.width()
+                    && y >= placed.y() && y < placed.y() + other.height()) return i;
+        }
+        return -1;
+    }
+
+    private boolean autoPlace() {
+        OpticalModifier selected = modifier();
+        for (int y = 0; y < blank().gridHeight(); y++) {
+            for (int x = 0; x < blank().gridWidth(); x++) {
+                if (fits(selected, x, y)) {
+                    placements.add(new OpticalConstruction.PlacedModule(selected.id(), x, y));
+                    message = "已放入 " + OpticalAssemblyText.modifierName(selected.id());
+                    return true;
+                }
+            }
+        }
+        message = "没有足够空位放入 " + OpticalAssemblyText.modifierName(selected.id());
+        return false;
+    }
+
+    private void gridClick(int x, int y) {
+        if (x < 0 || y < 0 || x >= blank().gridWidth() || y >= blank().gridHeight()) {
+            message = "槽位超出网格";
+            return;
+        }
+        int occupant = occupant(x, y);
+        if (occupant >= 0) {
+            OpticalConstruction.PlacedModule removed = placements.remove(occupant);
+            message = "已取下 " + OpticalAssemblyText.modifierName(removed.modifierId());
+            return;
+        }
+        if (fits(modifier(), x, y)) {
+            placements.add(new OpticalConstruction.PlacedModule(modifier().id(), x, y));
+            message = "已放入 " + OpticalAssemblyText.modifierName(modifier().id());
+        } else {
+            OpticalModifier selected = modifier();
+            if (!selected.allowedKinds().contains(blank().kind())) {
+                message = OpticalAssemblyText.modifierName(selected.id()) + " 与当前粗胚不兼容";
+            } else {
+                message = "此处放不下，或与其他小原件重叠";
+            }
+        }
+    }
+
+    private void sendPanel() {
+        if (server == null) return;
+        OpticalBlank blank = blank();
+        OpticalModifier selected = modifier();
+        OpticalConstruction construction = construction();
+        CompiledOpticalPart compiled = null;
+        boolean valid = false;
+        String compileError = null;
+        try {
+            OpticalAssembly assembly = OpticalAssemblies.reconstruct(construction);
+            compiled = assembly.compile(OpticalAssemblies.defaultFace(blank),
+                    OpticalAssemblies.defaultTurn(blank));
+            construction = compiled.construction();
+            valid = true;
+        } catch (RuntimeException failure) {
+            compileError = failure.getMessage() == null ? "编译失败" : failure.getMessage();
+        }
+        List<String> lines = new ArrayList<>();
+        lines.add("当前小原件: " + OpticalAssemblyText.modifierName(selected.id())
+                + " · 占地 " + selected.width() + "×" + selected.height());
+        lines.addAll(OpticalAssemblyText.preview(construction, compiled));
+        if (compileError != null) lines.add("编译错误: " + compileError);
+        if (!message.isEmpty()) lines.add("状态: " + message);
+        if (lines.size() > 60) lines = new ArrayList<>(lines.subList(0, 60));
+        for (int i = 0; i < lines.size(); i++) {
+            if (lines.get(i).length() > 150) lines.set(i, lines.get(i).substring(0, 149) + "…");
+        }
+        List<OpticalAssemblyPanel.Entry> entries = new ArrayList<>();
+        for (OpticalConstruction.PlacedModule module : construction.modules()) {
+            entries.add(new OpticalAssemblyPanel.Entry(module.modifierId(), module.x(), module.y()));
+        }
+        OpticalAssemblyPanel panel = new OpticalAssemblyPanel(containerId, blankIndex, modifierIndex,
+                blanks.size(), modifiers.size(), blank.id(), selected.id(),
+                blank.gridWidth(), blank.gridHeight(), List.copyOf(entries), List.copyOf(lines),
+                message, valid);
+        if (inv.player instanceof ServerPlayer player) PacketDistributor.sendToPlayer(player, panel);
+        dirty = false;
+        lastSent = server.getGameTime();
+    }
+
+    @Override
+    public void broadcastChanges() {
+        if (server != null && stillValid(inv.player) && (dirty || server.getGameTime() - lastSent >= 4)) {
+            sendPanel();
+        }
+        super.broadcastChanges();
+    }
+
+    @Override
+    public boolean clickMenuButton(Player player, int id) {
+        if (server == null || player.containerMenu != this || !stillValid(player)) return false;
+        if (id == PREV_BLANK || id == NEXT_BLANK) {
+            blankIndex = Math.floorMod(blankIndex + (id == NEXT_BLANK ? 1 : -1), blanks.size());
+            placements.clear();
+            message = "已切换粗胚，槽位已清空";
+        } else if (id == PREV_MODIFIER || id == NEXT_MODIFIER) {
+            modifierIndex = Math.floorMod(modifierIndex + (id == NEXT_MODIFIER ? 1 : -1), modifiers.size());
+            message = "";
+        } else if (id == ADD_SELECTED) {
+            autoPlace();
+        } else if (id == CLEAR) {
+            placements.clear();
+            message = "槽位已清空";
+        } else if (id == COMPILE) {
+            try {
+                OpticalAssembly assembly = OpticalAssemblies.reconstruct(construction());
+                CompiledOpticalPart compiled = assembly.compile(OpticalAssemblies.defaultFace(assembly.blank()),
+                        OpticalAssemblies.defaultTurn(assembly.blank()));
+                ItemStack stack = new ItemStack(Principia.OPTICAL_COMPONENT_ITEM.get());
+                OpticalCompiledData.writeItem(stack, compiled.construction(), compiled);
+                if (!player.getInventory().add(stack)) player.drop(stack, false);
+                message = "已生成组合构件物品（构造记录 + 编译快照）";
+            } catch (RuntimeException | IOException failure) {
+                message = "编译失败: " + (failure.getMessage() == null ? failure.getClass().getSimpleName()
+                        : failure.getMessage());
+            }
+        } else if (id >= GRID_BASE && id < GRID_BASE + GRID_LIMIT) {
+            int code = id - GRID_BASE;
+            gridClick(code % GRID_STRIDE, code / GRID_STRIDE);
+        } else {
+            return false;
+        }
+        sendPanel();
+        return true;
+    }
+
+    @Override
+    public ItemStack quickMoveStack(Player player, int index) {
+        return ItemStack.EMPTY;
+    }
+}

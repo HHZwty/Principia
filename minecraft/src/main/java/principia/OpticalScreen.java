@@ -344,7 +344,7 @@ public final class OpticalScreen extends AbstractContainerScreen<OpticalMenu> {
         }
         for (Button b : tabButtons) b.active = true;
         OpticalPanel.Row selectedRow = selected == null ? null : rowAt(selected);
-        boolean hasSelection = selectedRow != null && tab != 2;
+        boolean hasSelection = selectedRow != null && tab != 2 && selectedRow.editable();
         settingButton.visible = hasSelection;
         settingButton.active = hasSelection;
         boolean turn = hasSelection && usesTurn(OpticalPart.Kind.values()[selectedRow.kind()]);

@@ -101,7 +101,7 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
         if (mask==0 || !level.hasChunkAt(at)) return null;
         var meter=Meter.mode(mask);
         BlockState targetState=level.getBlockState(at);
-        if (targetState.getBlock() instanceof OpticalBlock) return meter==null ? opticalSample(level,at,mask) : null;
+        if (OpticalData.isOpticalBlock(targetState.getBlock())) return meter==null ? opticalSample(level,at,mask) : null;
         if (!(targetState.getBlock() instanceof MachineBlock b)) return null;
         FactoryData data=of(level);
         Workshop w=data.lookup(at);

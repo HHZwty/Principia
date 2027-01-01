@@ -58,7 +58,7 @@ final class OpticalMenu extends AbstractContainerMenu {
         if (server == null) return true;
         return player == inv.player && player.isCreative() && player.level() == server
                 && server.hasChunkAt(seed)
-                && server.getBlockState(seed).getBlock() instanceof OpticalBlock
+                && OpticalData.isOpticalBlock(server.getBlockState(seed).getBlock())
                 && player.distanceToSqr(seed.getX() + .5, seed.getY() + .5, seed.getZ() + .5) <= 64;
     }
 
@@ -77,7 +77,9 @@ final class OpticalMenu extends AbstractContainerMenu {
             lastSignature = signature;
         }
         OpticalPanel panel = OpticalPanel.of(containerId, world, full.get(), segment.get(),
-                pendingBreaks, pendingBoundaries);
+                pendingBreaks, pendingBoundaries,
+                server.getBlockState(seed).getBlock() instanceof OpticalBlock,
+                pos -> server.getBlockState(pos).getBlock() instanceof OpticalBlock);
         if (inv.player instanceof ServerPlayer player) PacketDistributor.sendToPlayer(player, panel);
         lastSent = server.getGameTime();
     }

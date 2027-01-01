@@ -24,13 +24,13 @@ record OpticalPanel(int containerId, BlockPos anchor, int fullState, int segment
                     double segBlocked, double segEscaped, double segOutflow,
                     double segUnstableW, List<Row> rows, List<BlockPos> segmentMembers,
                     List<LinkRow> links, List<LinkRow> segmentLinks,
-                    List<LinkRow> boundaries) implements CustomPacketPayload {
+                    List<LinkRow> boundaries, boolean editable) implements CustomPacketPayload {
     record Row(BlockPos pos, int kind, int state, double level, double incident,
                double outgoing, double absorbed, double storedJ, boolean ready,
                boolean hasSample, long sampleTick, double samplePower, double spotRadius,
                double coefficient, int face, int turn, double heatCapacity, int samplePeriod,
                Spectrum emission, Spectrum response, String capability,
-               double capPower, double capDose) {}
+               double capPower, double capDose, boolean editable) {}
 
     record LinkRow(BlockPos from, int direction, Optional<BlockPos> hit, int distance,
                    double flux, int outcome, boolean breakpoint, int actionIndex,
@@ -70,6 +70,7 @@ record OpticalPanel(int containerId, BlockPos anchor, int fullState, int segment
         for (LinkRow link : panel.segmentLinks) writeLink(buf, link);
         buf.writeVarInt(panel.boundaries.size());
         for (LinkRow link : panel.boundaries) writeLink(buf, link);
+        buf.writeBoolean(panel.editable);
     }, buf -> {
         int container = buf.readVarInt();
         BlockPos anchor = buf.readBlockPos();
@@ -100,11 +101,12 @@ record OpticalPanel(int containerId, BlockPos anchor, int fullState, int segment
         List<LinkRow> links = readLinks(buf);
         List<LinkRow> segmentLinks = readLinks(buf);
         List<LinkRow> boundaries = readLinks(buf);
+        boolean editable = buf.readBoolean();
         return new OpticalPanel(container, anchor, fullState, segmentState, fullUnstable,
                 segmentUnstable, fullEmitted, fullAbsorbed, fullBlocked, fullEscaped,
                 fullUnstableW, segEmitted, segInflow, segAbsorbed, segBlocked, segEscaped,
                 segOutflow, segUnstableW, List.copyOf(rows), List.copyOf(members),
-                List.copyOf(links), List.copyOf(segmentLinks), List.copyOf(boundaries));
+                List.copyOf(links), List.copyOf(segmentLinks), List.copyOf(boundaries), editable);
     });
 
     private static List<LinkRow> readLinks(FriendlyByteBuf buf) {
@@ -141,6 +143,7 @@ record OpticalPanel(int containerId, BlockPos anchor, int fullState, int segment
         buf.writeUtf(row.capability, 64);
         buf.writeDouble(row.capPower);
         buf.writeDouble(row.capDose);
+        buf.writeBoolean(row.editable);
     }
 
     private static Row readRow(FriendlyByteBuf buf) {
@@ -167,10 +170,11 @@ record OpticalPanel(int containerId, BlockPos anchor, int fullState, int segment
         String capability = buf.readUtf(64);
         double capPower = buf.readDouble();
         double capDose = buf.readDouble();
+        boolean editable = buf.readBoolean();
         return new Row(pos, kind, status, level, incident, outgoing, absorbedHere,
                 stored, ready, hasSample, sampleTick, samplePower, spot, coefficient,
                 face, turn, heatCapacity, period, emission, response,
-                capability, capPower, capDose);
+                capability, capPower, capDose, editable);
     }
 
     private static void writeLink(FriendlyByteBuf buf, LinkRow link) {
@@ -228,7 +232,7 @@ record OpticalPanel(int containerId, BlockPos anchor, int fullState, int segment
         event.registrar("2").playToClient(TYPE, CODEC, (panel, ctx) -> latest = panel);
     }
 
-    private static Row rowOf(OpticalWorld.Member member) {
+    private static Row rowOf(OpticalWorld.Member member, boolean editable) {
         OpticalPart part = member.part();
         OpticalWorld.Reading reading = member.reading();
         String capability = part.capability() == null ? "" : part.capability().name();
@@ -245,14 +249,17 @@ record OpticalPanel(int containerId, BlockPos anchor, int fullState, int segment
                 part.face() == null ? -1 : part.face().ordinal(),
                 part.turn() == null ? -1 : part.turn().ordinal(),
                 part.heatCapacityJPerK(), part.samplePeriodTicks(),
-                part.emission(), part.response(), capability, capPower, capDose);
+                part.emission(), part.response(), capability, capPower, capDose, editable);
     }
 
     static OpticalPanel of(int containerId, OpticalWorld world, OpticalWorld.Network full,
                            OpticalWorld.Segment segment, Set<Integer> pendingLinks,
-                           Set<Integer> pendingBoundaries) {
+                           Set<Integer> pendingBoundaries, boolean editable,
+                           java.util.function.Predicate<BlockPos> rowEditable) {
         List<Row> rows = new ArrayList<>();
-        for (OpticalWorld.Member member : full.members()) rows.add(rowOf(member));
+        for (OpticalWorld.Member member : full.members()) {
+            rows.add(rowOf(member, rowEditable.test(OpticalData.block(member.pos()))));
+        }
         List<BlockPos> segmentMembers = new ArrayList<>();
         for (OpticalWorld.Member member : segment.members()) segmentMembers.add(OpticalData.block(member.pos()));
         List<LinkRow> links = new ArrayList<>();
@@ -307,6 +314,6 @@ record OpticalPanel(int containerId, BlockPos anchor, int fullState, int segment
                 sb.emitted().total(), sb.inflow().total(), sb.absorbed().total(),
                 sb.blocked().total(), sb.escaped().total(), sb.outflow().total(),
                 sb.unstable().total(), List.copyOf(rows), List.copyOf(segmentMembers),
-                List.copyOf(links), List.copyOf(segmentLinks), List.copyOf(boundaries));
+                List.copyOf(links), List.copyOf(segmentLinks), List.copyOf(boundaries), editable);
     }
 }
