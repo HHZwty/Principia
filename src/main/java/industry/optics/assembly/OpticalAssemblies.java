@@ -4,6 +4,7 @@ import industry.optics.Facing;
 import industry.optics.OpticalCapability;
 import industry.optics.OpticalPart;
 import industry.optics.Spectrum;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -110,6 +111,40 @@ public final class OpticalAssemblies {
 
     public static OpticalAssembly assemble(String blankId, List<OpticalAssembly.Placement> placements) {
         return new OpticalAssembly(blank(blankId), placements);
+    }
+
+    /** 按构造记录从当前目录重建装配；用于旧存档重新编译和方块按实际朝向编译。 */
+    public static OpticalAssembly reconstruct(OpticalConstruction construction) {
+        OpticalBlank blank = blank(construction.blankId());
+        if (blank.gridWidth() != construction.gridWidth() || blank.gridHeight() != construction.gridHeight()) {
+            throw new IllegalArgumentException("构造记录网格与粗胚 " + blank.id() + " 不一致");
+        }
+        List<OpticalAssembly.Placement> placements = new ArrayList<>();
+        for (OpticalConstruction.PlacedModule module : construction.modules()) {
+            placements.add(new OpticalAssembly.Placement(modifier(module.modifierId()), module.x(), module.y()));
+        }
+        return new OpticalAssembly(blank, placements);
+    }
+
+    /** 面板预览、物品展示和未指定朝向时使用的规范朝向。 */
+    public static Facing defaultFace(OpticalBlank blank) {
+        return switch (blank.kind()) {
+            case ABSORBER, PROCESSOR -> null;
+            default -> Facing.POS_X;
+        };
+    }
+
+    public static Facing defaultTurn(OpticalBlank blank) {
+        return switch (blank.kind()) {
+            case MIRROR -> Facing.POS_Z;
+            case SPLITTER -> Facing.POS_Y;
+            default -> null;
+        };
+    }
+
+    public static CompiledOpticalPart compile(OpticalConstruction construction) {
+        OpticalBlank blank = blank(construction.blankId());
+        return reconstruct(construction).compile(defaultFace(blank), defaultTurn(blank));
     }
 
     /** 供测试与调试快速验证朝向是否合法；不会注册任何新对象。 */

@@ -200,6 +200,21 @@ public final class OpticalAssemblyRegression {
                     new OpticalAssembly.Placement(period, 0, 0))).compile(POS_X, null);
             check(sensor.part().samplePeriodTicks() == 3, "SetSamplePeriod");
         });
+        run("reconstruct-and-default-orientation", () -> {
+            OpticalAssembly assembly = OpticalAssemblies.assemble("filter_blank", List.of(
+                    new OpticalAssembly.Placement(OpticalAssemblies.modifier("uv_cut"), 0, 0),
+                    new OpticalAssembly.Placement(OpticalAssemblies.modifier("ir_cut"), 0, 1)));
+            CompiledOpticalPart compiled = assembly.compile(POS_X, null);
+            OpticalConstruction construction = compiled.construction();
+            OpticalAssembly rebuilt = OpticalAssemblies.reconstruct(construction);
+            check(rebuilt.blank().id().equals("filter_blank"), "reconstruct blank");
+            check(rebuilt.placements().size() == 2, "reconstruct placements");
+            check(OpticalAssemblies.compile(construction).part().equals(compiled.part()), "reconstruct compile");
+            expectReject(() -> OpticalAssemblies.reconstruct(
+                    new OpticalConstruction("filter_blank", List.of(
+                            new OpticalConstruction.PlacedModule("missing", 0, 0)), 3, 3)),
+                    "unknown modifier in construction");
+        });
         run("compiled-rejects-invalid", () -> {
             OpticalModifier overUnity = new OpticalModifier("over", 1, 1,
                     Set.of(OpticalPart.Kind.FILTER),
