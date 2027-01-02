@@ -429,6 +429,101 @@ public final class OpticalRegression {
             }
         });
 
+        run("connection-breakpoint", () -> {
+            OpticalWorld w = new OpticalWorld();
+            Pos source = p(0, 0, 0), filter = p(1, 0, 0), lens = p(2, 0, 0), absorber = p(3, 0, 0);
+            w.place(source, OpticalPart.source(POS_X, Spectrum.of(0, 100, 0, 0)));
+            w.place(filter, OpticalPart.filter(NEG_X, Spectrum.ONE));
+            w.place(lens, OpticalPart.lens(NEG_X, 1, Spectrum.ONE));
+            w.place(absorber, OpticalPart.absorber(1000));
+            w.tick();
+            check(w.setBreakpoint(filter, POS_X, true), "bidirectional breakpoint refused");
+            check(w.isBreakpoint(filter, POS_X), "forward endpoint not marked");
+            check(w.isBreakpoint(lens, NEG_X), "reverse endpoint not marked");
+            check(w.segmentAt(source).orElseThrow().members().size() == 2,
+                    "source segment not split " + w.segmentAt(source).orElseThrow().members().size());
+            check(w.segmentAt(absorber).orElseThrow().members().size() == 2,
+                    "absorber segment not split " + w.segmentAt(absorber).orElseThrow().members().size());
+            check(w.setBreakpoint(lens, NEG_X, false), "reverse removal refused");
+            check(w.segmentAt(source).orElseThrow().members().size() == 4,
+                    "connection not rejoined through reverse interface");
+        });
+
+        run("lazy-energy-interval", () -> {
+            OpticalWorld w = new OpticalWorld();
+            Pos source = p(0, 0, 0), sink = p(2, 0, 0);
+            w.place(source, OpticalPart.source(POS_X, Spectrum.of(0, 100, 0, 0)));
+            w.place(sink, OpticalPart.absorber(1000));
+            w.tick();
+            near(reading(w, sink).storedJ(), 5);
+            ticks(w, 99);
+            check(w.solves() == 1, "solved while static " + w.solves());
+            near(reading(w, sink).storedJ(), 500);
+            near(w.temperatureC(sink), 20.5);
+            check(w.stats().ticks() == 100 && w.stats().lastSolveTick() == 1,
+                    "stats " + w.stats());
+
+            // 改功率前先按旧功率结算已过去的刻，再让新功率作用于后续刻。
+            check(w.setSourceLevel(source, 0), "level refused");
+            w.tick();
+            near(reading(w, sink).storedJ(), 500);
+            ticks(w, 20);
+            near(reading(w, sink).storedJ(), 500);
+            check(w.solves() == 2, "source change solve " + w.solves());
+            w.setSourceLevel(source, 1);
+            w.tick();
+            near(reading(w, sink).storedJ(), 505);
+            conserved(w);
+        });
+
+        run("static-schedule-and-sensors", () -> {
+            OpticalWorld w = new OpticalWorld();
+            Pos source = p(0, 0, 0), sensorFast = p(1, 0, 0), sensorSlow = p(2, 0, 0);
+            Pos sink = p(3, 0, 0), otherSource = p(0, 8, 0), otherSink = p(2, 8, 0);
+            w.place(source, OpticalPart.source(POS_X, Spectrum.of(0, 100, 0, 0)));
+            w.place(sensorFast, OpticalPart.sensor(NEG_X, Spectrum.ZERO, 2));
+            w.place(sensorSlow, OpticalPart.sensor(NEG_X, Spectrum.ZERO, 5));
+            w.place(sink, OpticalPart.absorber(1000));
+            w.place(otherSource, OpticalPart.source(POS_X, Spectrum.of(0, 10, 0, 0)));
+            w.place(otherSink, OpticalPart.absorber(1000));
+            w.tick();
+            check(w.solves() == 1, "initial solves " + w.solves());
+            ticks(w, 9);
+            check(w.solves() == 1, "static ticks solved again " + w.solves());
+            check(reading(w, sensorFast).sample().orElseThrow().tick() == 9,
+                    "fast sample " + reading(w, sensorFast).sample());
+            check(reading(w, sensorSlow).sample().orElseThrow().tick() == 6,
+                    "slow sample " + reading(w, sensorSlow).sample());
+            near(reading(w, otherSink).storedJ(), 5);
+            w.setSourceLevel(otherSource, 0);
+            w.tick();
+            check(w.solves() == 2, "source change solve " + w.solves());
+            near(reading(w, otherSink).storedJ(), 5);
+            near(reading(w, sink).storedJ(), 55);
+            conserved(w);
+            check(w.stats().energyParts() == 2 && w.stats().sensors() == 2,
+                    "stats " + w.stats());
+        });
+
+        run("large-static-network", () -> {
+            OpticalWorld w = new OpticalWorld();
+            int pairs = 120;
+            for (int i = 0; i < pairs; i++) {
+                Pos source = p(0, i * 2, 0), sink = p(2, i * 2, 0);
+                w.place(source, OpticalPart.source(POS_X, Spectrum.of(0, 10, 0, 0)));
+                w.place(sink, OpticalPart.absorber(1000));
+            }
+            w.tick();
+            check(w.solves() == 1, "initial solves " + w.solves());
+            ticks(w, 99);
+            check(w.solves() == 1, "static large network solved again " + w.solves());
+            check(w.stats().parts() == pairs * 2 && w.stats().energyParts() == pairs,
+                    "stats " + w.stats());
+            for (int i = 0; i < pairs; i++) {
+                near(reading(w, p(2, i * 2, 0)).storedJ(), 50);
+            }
+        });
+
         run("validation", () -> {
             boolean rejected = false;
             try {

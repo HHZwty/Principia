@@ -1,5 +1,8 @@
 package principia;
 
+import industry.optics.assembly.OpticalAssemblies;
+import industry.optics.assembly.OpticalBlank;
+import industry.optics.assembly.OpticalModifier;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
@@ -31,10 +34,18 @@ public final class Principia {
         new net.minecraft.world.inventory.MenuType<>(GoggleMenu::new, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS));
     static final Supplier<net.minecraft.world.inventory.MenuType<OpticalMenu>> OPTICAL_MENU = MENUS.register("optical", () ->
         new net.minecraft.world.inventory.MenuType<>(OpticalMenu::new, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS));
+    static final Supplier<net.minecraft.world.inventory.MenuType<OpticalAssemblyMenu>> OPTICAL_ASSEMBLY_MENU = MENUS.register("optical_assembly", () ->
+        new net.minecraft.world.inventory.MenuType<>(OpticalAssemblyMenu::new, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS));
     static final DeferredItem<Goggles> GOGGLES = ITEMS.register("engineer_goggles", () -> new Goggles());
     static final DeferredItem<OpticalBreakTool> OPTICAL_BREAK = ITEMS.register("optical_breakpoint", () -> new OpticalBreakTool());
     static final List<DeferredBlock<MachineBlock>> PARTS = new ArrayList<>();
     static final List<DeferredBlock<OpticalBlock>> OPTICAL_PARTS = new ArrayList<>();
+    static final DeferredBlock<OpticalAssemblyTableBlock> OPTICAL_ASSEMBLY_TABLE = BLOCKS.register("optical_assembly_table", OpticalAssemblyTableBlock::new);
+    static final DeferredItem<net.minecraft.world.item.BlockItem> OPTICAL_ASSEMBLY_TABLE_ITEM = ITEMS.register("optical_assembly_table", () ->
+        new net.minecraft.world.item.BlockItem(OPTICAL_ASSEMBLY_TABLE.get(), new net.minecraft.world.item.Item.Properties()));
+    static final DeferredBlock<OpticalCompiledBlock> OPTICAL_COMPONENT = BLOCKS.register("optical_component", OpticalCompiledBlock::new);
+    static final DeferredItem<OpticalCompiledBlockItem> OPTICAL_COMPONENT_ITEM = ITEMS.register("optical_component", () ->
+        new OpticalCompiledBlockItem(OPTICAL_COMPONENT.get(), new net.minecraft.world.item.Item.Properties()));
     static final DeferredItem<MillTool> PLAN = tool("mill_plan", MillTool.Mode.BUILD);
     static final Supplier<net.minecraft.world.inventory.MenuType<CvtMenu>> CVT_MENU = MENUS.register("cvt", () ->
         new net.minecraft.world.inventory.MenuType<>(CvtMenu::new, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS));
@@ -56,6 +67,8 @@ public final class Principia {
         BlockEntityType.Builder.of(Rotor::new, PARTS.stream().map(DeferredBlock::get).toArray(Block[]::new)).build(null));
     static final Supplier<BlockEntityType<OpticalBlockEntity>> OPTICAL_ENTITY = ENTITIES.register("optical", () ->
         BlockEntityType.Builder.of(OpticalBlockEntity::new, OPTICAL_PARTS.stream().map(DeferredBlock::get).toArray(Block[]::new)).build(null));
+    static final Supplier<BlockEntityType<OpticalCompiledBlockEntity>> OPTICAL_COMPONENT_ENTITY = ENTITIES.register("optical_component", () ->
+        BlockEntityType.Builder.of(OpticalCompiledBlockEntity::new, OPTICAL_COMPONENT.get()).build(null));
 
     private static DeferredItem<MillTool> tool(String name, MillTool.Mode mode) {
         return ITEMS.register(name, () -> new MillTool(mode));
@@ -74,6 +87,16 @@ public final class Principia {
             ITEMS.registerSimpleBlockItem(type.block);
         }
         for (Goggles.Module m : Goggles.MODULES) m.item=ITEMS.registerSimpleItem(m.id);
+        for (OpticalBlank blank : OpticalAssemblies.blanks()) {
+            String id = blank.id();
+            ITEMS.register(OpticalAssemblyText.itemIdForBlank(id), () ->
+                    new OpticalCatalogItem(OpticalCatalogItem.Category.BLANK, id));
+        }
+        for (OpticalModifier modifier : OpticalAssemblies.modifiers()) {
+            String id = modifier.id();
+            ITEMS.register(OpticalAssemblyText.itemIdForModifier(id), () ->
+                    new OpticalCatalogItem(OpticalCatalogItem.Category.MODIFIER, id));
+        }
         TABS.register("workshop", () -> CreativeModeTab.builder()
             .title(Component.translatable("tab.principia.workshop"))
             .icon(() -> WRENCH.get().getDefaultInstance())
@@ -87,6 +110,7 @@ public final class Principia {
         bus.addListener(Observation::register);
         bus.addListener(CvtMenu.Command::register);
         bus.addListener(OpticalPanel::register);
+        bus.addListener(OpticalAssemblyPanel::register);
         NeoForge.EVENT_BUS.addListener(Observation::tick);
         NeoForge.EVENT_BUS.addListener(FactoryData::tick);
         NeoForge.EVENT_BUS.addListener(OpticalData::tick);

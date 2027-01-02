@@ -8,7 +8,9 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -26,7 +28,10 @@ import net.neoforged.neoforge.event.tick.LevelTickEvent;
  */
 final class OpticalData extends SavedData {
     private static final Factory<OpticalData> FACTORY = new Factory<>(OpticalData::new, OpticalData::load);
+    /** 非每刻扫描：外部方块回调会标记脏区块；另每 20 刻低频对账一次兜底。 */
+    private static final int RECONCILE_INTERVAL_TICKS = 20;
     private final Map<Long, OpticalWorld> cells = new HashMap<>();
+    private final Set<Long> dirtyChunks = new HashSet<>();
 
     static OpticalData of(ServerLevel level) {
         return level.getDataStorage().computeIfAbsent(FACTORY, "principia_optics");
@@ -38,6 +43,22 @@ final class OpticalData extends SavedData {
 
     static BlockPos block(Pos p) {
         return new BlockPos(p.x(), p.y(), p.z());
+    }
+
+    static boolean isOpticalBlock(net.minecraft.world.level.block.Block block) {
+        return block instanceof OpticalBlock || block instanceof OpticalCompiledBlock;
+    }
+
+    static OpticalPart partAt(ServerLevel level, BlockPos p, BlockState state) {
+        if (state.getBlock() instanceof OpticalBlock block) return block.part(state);
+        if (state.getBlock() instanceof OpticalCompiledBlock block) return block.part(level, p, state);
+        return null;
+    }
+
+    static double sourceLevelAt(ServerLevel level, BlockPos p, BlockState state, OpticalPart part) {
+        if (part.kind() != OpticalPart.Kind.SOURCE) return 0;
+        if (state.getBlock() instanceof OpticalBlock block) return block.level(state);
+        return 1;
     }
 
     OpticalWorld lookup(BlockPos p) {
@@ -55,22 +76,33 @@ final class OpticalData extends SavedData {
 
     /** 根据方块状态登记或更新核心构件；相同的构件不会重置热量、剂量和采样状态。 */
     void sync(ServerLevel level, BlockPos p, BlockState state) {
-        if (!(state.getBlock() instanceof OpticalBlock block)) return;
+        if (!isOpticalBlock(state.getBlock())) return;
+        dirtyChunks.add(ChunkPos.asLong(p));
         OpticalWorld world = at(level, p);
         Pos pos = pos(p);
-        OpticalPart part = block.part(state);
+        OpticalPart part = partAt(level, p, state);
+        if (part == null) {
+            if (world.partsView().containsKey(pos)) {
+                world.remove(pos);
+                world.commit();
+                setDirty();
+            }
+            return;
+        }
         if (!part.equals(world.partsView().get(pos))) {
             world.place(pos, part);
             world.commit();
         }
-        if (block.type.isSource()) world.setSourceLevel(pos, block.level(state));
+        if (part.kind() == OpticalPart.Kind.SOURCE) {
+            world.setSourceLevel(pos, sourceLevelAt(level, p, state, part));
+        }
         setDirty();
     }
 
     /** 返回 1 表示已设置断点，2 表示已取消，0 表示该面不是有效出射连接。 */
     static int toggleBreakpoint(ServerLevel level, BlockPos p, Facing face) {
         BlockState state = level.getBlockState(p);
-        if (!(state.getBlock() instanceof OpticalBlock)) return 0;
+        if (!isOpticalBlock(state.getBlock())) return 0;
         OpticalData data = of(level);
         data.sync(level, p, state);
         OpticalWorld world = data.lookup(p);
@@ -84,6 +116,7 @@ final class OpticalData extends SavedData {
     }
 
     void remove(BlockPos p) {
+        dirtyChunks.add(ChunkPos.asLong(p));
         OpticalWorld world = cells.get(ChunkPos.asLong(p));
         if (world != null) {
             world.remove(pos(p));
@@ -95,33 +128,46 @@ final class OpticalData extends SavedData {
     static void tick(LevelTickEvent.Post event) {
         if (!(event.getLevel() instanceof ServerLevel level)) return;
         OpticalData data = of(level);
+        boolean periodic = level.getGameTime() % RECONCILE_INTERVAL_TICKS == 0;
         var iter = data.cells.entrySet().iterator();
         while (iter.hasNext()) {
             var entry = iter.next();
-            ChunkPos chunkPos = new ChunkPos(entry.getKey());
+            long chunkKey = entry.getKey();
+            ChunkPos chunkPos = new ChunkPos(chunkKey);
             LevelChunk chunk = level.getChunkSource().getChunkNow(chunkPos.x, chunkPos.z);
             if (chunk == null) continue;
             OpticalWorld world = entry.getValue();
-            // 外部编辑或读档后按实际方块重建结构；不把区块卸载当成拆机。
-            for (Pos p : new ArrayList<>(world.partsView().keySet())) {
-                BlockState state = chunk.getBlockState(block(p));
-                if (!(state.getBlock() instanceof OpticalBlock block)) {
-                    world.remove(p);
-                    continue;
-                }
-                OpticalPart expected = block.part(state);
-                if (!expected.equals(world.partsView().get(p))) world.place(p, expected);
-            }
-            world.commit();
-            for (Pos p : new ArrayList<>(world.partsView().keySet())) {
-                BlockState state = chunk.getBlockState(block(p));
-                if (state.getBlock() instanceof OpticalBlock block && block.type.isSource()) {
-                    world.setSourceLevel(p, block.level(state));
-                }
+            boolean dirty = data.dirtyChunks.remove(chunkKey);
+            if (dirty || periodic) {
+                // 仅对脏区块或低频兜底按实际方块对账；不把区块卸载当成拆机。
+                reconcile(level, chunk, world);
             }
             world.tick();
             data.setDirty();
-            if (world.partsView().isEmpty()) iter.remove();
+            if (world.partsView().isEmpty()) {
+                iter.remove();
+                data.dirtyChunks.remove(chunkKey);
+            }
+        }
+    }
+
+    private static void reconcile(ServerLevel level, LevelChunk chunk, OpticalWorld world) {
+        for (Pos p : new ArrayList<>(world.partsView().keySet())) {
+            BlockState state = chunk.getBlockState(block(p));
+            OpticalPart expected = partAt(level, block(p), state);
+            if (expected == null) {
+                world.remove(p);
+                continue;
+            }
+            if (!expected.equals(world.partsView().get(p))) world.place(p, expected);
+        }
+        world.commit();
+        for (Pos p : new ArrayList<>(world.partsView().keySet())) {
+            BlockState state = chunk.getBlockState(block(p));
+            OpticalPart expected = world.partsView().get(p);
+            if (expected != null && expected.kind() == OpticalPart.Kind.SOURCE) {
+                world.setSourceLevel(p, sourceLevelAt(level, block(p), state, expected));
+            }
         }
     }
 
@@ -152,7 +198,7 @@ final class OpticalData extends SavedData {
         OpticalData data = of(level);
         if (data.lookup(at) == null) {
             BlockState state = level.getBlockState(at);
-            if (state.getBlock() instanceof OpticalBlock) data.sync(level, at, state);
+            if (isOpticalBlock(state.getBlock())) data.sync(level, at, state);
         }
         OpticalWorld world = data.lookup(at);
         Pos pos = pos(at);
@@ -174,8 +220,8 @@ final class OpticalData extends SavedData {
             case FILTER -> MillTool.say(player, "透射 %s", reading.outgoing().total() + " W");
             case LENS -> MillTool.say(player, "焦距 %.2f m", part.coefficient());
             case SENSOR -> reading.sample().ifPresentOrElse(
-                    sample -> MillTool.say(player, "信号 %.2f W · 采样于第 %d 刻",
-                            sample.measured().total(), sample.tick()),
+                    sample -> MillTool.say(player, "信号 %.2f W · %s", sample.measured().total(),
+                            OpticalAssemblyText.sampleAgeText(world.ticks() - sample.tick())),
                     () -> MillTool.say(player, "等待下一次采样"));
             case ABSORBER -> MillTool.say(player, "储热 %.1f J · %.2f °C", reading.storedJ(), world.temperatureC(pos));
             case PROCESSOR -> MillTool.say(player, "剂量 %.1f / %.1f J · %s", reading.storedJ(),
@@ -202,7 +248,9 @@ final class OpticalData extends SavedData {
         CompoundTag regions = tag.getCompound("optical");
         try {
             for (String key : regions.getAllKeys()) {
-                data.cells.put(Long.parseLong(key), OpticalWorld.restore(regions.getByteArray(key)));
+                long chunkKey = Long.parseLong(key);
+                data.cells.put(chunkKey, OpticalWorld.restore(regions.getByteArray(key)));
+                data.dirtyChunks.add(chunkKey);
             }
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);

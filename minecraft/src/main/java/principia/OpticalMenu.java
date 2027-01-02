@@ -23,13 +23,14 @@ import net.neoforged.neoforge.network.PacketDistributor;
 /** 光学网络面板的服务端权威：只按锚点所在网络解析，不接收客户端坐标。 */
 final class OpticalMenu extends AbstractContainerMenu {
     static final int SETTING = 1000, TURN = 2000, BREAK_STAGE = 3000, BREAK_APPLY = 4000,
-            BREAK_DISCARD = 4001, ACTION_LIMIT = 512;
+            BREAK_DISCARD = 4001, REFRESH = 4002, BOUNDARY_STAGE = 5000, ACTION_LIMIT = 512;
     private final BlockPos seed;
     private final Inventory inv;
     private final ServerLevel server;
     private long lastSent = -1;
     private long lastSignature = Long.MIN_VALUE;
     private final Set<Integer> pendingBreaks = new HashSet<>();
+    private final Set<Integer> pendingBoundaries = new HashSet<>();
 
     static void open(ServerLevel level, BlockPos p, Player player) {
         if (!player.isCreative()) {
@@ -57,7 +58,7 @@ final class OpticalMenu extends AbstractContainerMenu {
         if (server == null) return true;
         return player == inv.player && player.isCreative() && player.level() == server
                 && server.hasChunkAt(seed)
-                && server.getBlockState(seed).getBlock() instanceof OpticalBlock
+                && OpticalData.isOpticalBlock(server.getBlockState(seed).getBlock())
                 && player.distanceToSqr(seed.getX() + .5, seed.getY() + .5, seed.getZ() + .5) <= 64;
     }
 
@@ -66,14 +67,19 @@ final class OpticalMenu extends AbstractContainerMenu {
         OpticalWorld world = OpticalData.of(server).lookup(seed);
         if (world == null) return;
         world.commit();
+        Optional<OpticalWorld.Network> full = world.networkAt(OpticalData.pos(seed));
         Optional<OpticalWorld.Segment> segment = world.segmentAt(OpticalData.pos(seed));
-        if (segment.isEmpty()) return;
+        if (full.isEmpty() || segment.isEmpty()) return;
         long signature = signature(segment.get());
         if (signature != lastSignature) {
             pendingBreaks.clear();
+            pendingBoundaries.clear();
             lastSignature = signature;
         }
-        OpticalPanel panel = OpticalPanel.of(containerId, world, segment.get(), pendingBreaks);
+        OpticalPanel panel = OpticalPanel.of(containerId, world, full.get(), segment.get(),
+                pendingBreaks, pendingBoundaries,
+                server.getBlockState(seed).getBlock() instanceof OpticalBlock,
+                pos -> server.getBlockState(pos).getBlock() instanceof OpticalBlock);
         if (inv.player instanceof ServerPlayer player) PacketDistributor.sendToPlayer(player, panel);
         lastSent = server.getGameTime();
     }
@@ -90,6 +96,12 @@ final class OpticalMenu extends AbstractContainerMenu {
             hash = (hash ^ link.direction().ordinal()) * 1099511628211L;
             hash = (hash ^ link.hit().hashCode()) * 1099511628211L;
             hash = (hash ^ link.outcome().ordinal()) * 1099511628211L;
+        }
+        for (OpticalWorld.Boundary boundary : segment.boundaries()) {
+            hash = (hash ^ boundary.from().hashCode()) * 1099511628211L;
+            hash = (hash ^ boundary.direction().ordinal()) * 1099511628211L;
+            hash = (hash ^ boundary.target().hashCode()) * 1099511628211L;
+            hash = (hash ^ (boundary.outgoing() ? 1 : 2)) * 1099511628211L;
         }
         return hash;
     }
@@ -109,6 +121,7 @@ final class OpticalMenu extends AbstractContainerMenu {
         Optional<OpticalWorld.Segment> segment = world.segmentAt(OpticalData.pos(seed));
         if (segment.isEmpty()) return false;
         List<OpticalWorld.Link> links = segment.get().links();
+        List<OpticalWorld.Boundary> boundaries = segment.get().boundaries();
         if (id >= BREAK_STAGE && id < BREAK_STAGE + ACTION_LIMIT) {
             int linkIndex = id - BREAK_STAGE;
             if (linkIndex < 0 || linkIndex >= links.size()) return false;
@@ -117,27 +130,66 @@ final class OpticalMenu extends AbstractContainerMenu {
             sendPanel();
             return true;
         }
+        if (id >= BOUNDARY_STAGE && id < BOUNDARY_STAGE + ACTION_LIMIT) {
+            int boundaryIndex = id - BOUNDARY_STAGE;
+            if (boundaryIndex < 0 || boundaryIndex >= boundaries.size()) return false;
+            OpticalWorld.Boundary selected = boundaries.get(boundaryIndex);
+            boolean pending = false;
+            for (int index : pendingBoundaries) {
+                OpticalWorld.Boundary other = boundaries.get(index);
+                if ((selected.from().equals(other.from()) && selected.target().equals(other.target()))
+                        || (selected.from().equals(other.target()) && selected.target().equals(other.from()))) {
+                    pending = true;
+                    break;
+                }
+            }
+            if (pending) {
+                pendingBoundaries.removeIf(index -> {
+                    OpticalWorld.Boundary other = boundaries.get(index);
+                    return (selected.from().equals(other.from()) && selected.target().equals(other.target()))
+                            || (selected.from().equals(other.target()) && selected.target().equals(other.from()));
+                });
+            } else {
+                pendingBoundaries.add(boundaryIndex);
+            }
+            sendPanel();
+            return true;
+        }
         if (id == BREAK_DISCARD) {
             pendingBreaks.clear();
+            pendingBoundaries.clear();
+            sendPanel();
+            return true;
+        }
+        if (id == REFRESH) {
+            pendingBreaks.clear();
+            pendingBoundaries.clear();
+            lastSent = -1;
             sendPanel();
             return true;
         }
         if (id == BREAK_APPLY) {
-            if (pendingBreaks.isEmpty()) return false;
+            if (pendingBreaks.isEmpty() && pendingBoundaries.isEmpty()) return false;
             for (int linkIndex : pendingBreaks) {
                 if (linkIndex < 0 || linkIndex >= links.size()) return false;
-                OpticalWorld.Link link = links.get(linkIndex);
-                if (link.outcome() != OpticalWorld.Outcome.TRANSMITTED) return false;
+                if (links.get(linkIndex).outcome() != OpticalWorld.Outcome.TRANSMITTED) return false;
+            }
+            for (int boundaryIndex : pendingBoundaries) {
+                if (boundaryIndex < 0 || boundaryIndex >= boundaries.size()) return false;
             }
             for (int linkIndex : pendingBreaks) {
                 OpticalWorld.Link link = links.get(linkIndex);
                 boolean enabled = !world.isBreakpoint(link.from(), link.direction());
                 if (!world.setBreakpoint(link.from(), link.direction(), enabled)) return false;
             }
+            for (int boundaryIndex : pendingBoundaries) {
+                OpticalWorld.Boundary boundary = boundaries.get(boundaryIndex);
+                if (!world.setBreakpoint(boundary.from(), boundary.direction(), false)) return false;
+            }
             pendingBreaks.clear();
+            pendingBoundaries.clear();
             OpticalData.of(server).setDirty();
-            lastSent = -1;
-            sendPanel();
+            if (player instanceof ServerPlayer serverPlayer) serverPlayer.closeContainer();
             return true;
         }
         boolean turn;
@@ -149,7 +201,9 @@ final class OpticalMenu extends AbstractContainerMenu {
             turn = false;
             index = id - SETTING;
         } else return false;
-        List<OpticalWorld.Member> members = segment.get().members();
+        Optional<OpticalWorld.Network> full = world.networkAt(OpticalData.pos(seed));
+        if (full.isEmpty()) return false;
+        List<OpticalWorld.Member> members = full.get().members();
         if (index < 0 || index >= members.size()) return false;
         Pos pos = members.get(index).pos();
         BlockPos at = OpticalData.block(pos);

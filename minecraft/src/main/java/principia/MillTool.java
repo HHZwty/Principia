@@ -83,7 +83,7 @@ final class MillTool extends Item {
         BlockPos p = ctx.getClickedPos();
         BlockState state = ctx.getLevel().getBlockState(p);
         boolean plan=mode==Mode.CVT_PLAN || mode==Mode.TANDEM_PLAN || mode==Mode.BUILD || mode==Mode.ROTARY_PLAN;
-        boolean optical=state.getBlock() instanceof OpticalBlock;
+        boolean optical=OpticalData.isOpticalBlock(state.getBlock());
         if (mode==Mode.SHEAR || player==null || optical && mode!=Mode.INSPECT
                 || !plan && !optical && !(state.getBlock() instanceof MachineBlock)) return InteractionResult.PASS;
         if (!(ctx.getLevel() instanceof ServerLevel level)) return InteractionResult.SUCCESS;
@@ -115,7 +115,13 @@ final class MillTool extends Item {
     }
     /** 扳手右键读取光学构件；潜行右键切换可调档位或反射镜/分光器的转向面。 */
     private static void optical(ServerLevel level, BlockPos p, Player player, BlockState state) {
-        OpticalBlock block=(OpticalBlock)state.getBlock();
+        if (!(state.getBlock() instanceof OpticalBlock block)) {
+            if (player.isShiftKeyDown()) {
+                say(player,"组合构件的性质由构造决定，请在装配台重新编译；当前显示编译读数。");
+            }
+            OpticalData.report(level,p,player);
+            return;
+        }
         if (player.isShiftKeyDown()) {
             BlockState next;
             if (block.type.usesTurn()) {

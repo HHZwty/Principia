@@ -101,7 +101,7 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
         if (mask==0 || !level.hasChunkAt(at)) return null;
         var meter=Meter.mode(mask);
         BlockState targetState=level.getBlockState(at);
-        if (targetState.getBlock() instanceof OpticalBlock) return meter==null ? opticalSample(level,at,mask) : null;
+        if (OpticalData.isOpticalBlock(targetState.getBlock())) return meter==null ? opticalSample(level,at,mask) : null;
         if (!(targetState.getBlock() instanceof MachineBlock b)) return null;
         FactoryData data=of(level);
         Workshop w=data.lookup(at);
@@ -233,8 +233,8 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
         if (segment!=null) {
             for (var link : segment.links()) if (link.from().equals(p)
                     && world.isBreakpoint(link.from(),link.direction())) onBoundary=true;
-            for (var boundary : segment.boundaries()) if (!boundary.outgoing()
-                    && boundary.target().equals(p)) onBoundary=true;
+            for (var boundary : segment.boundaries()) if (boundary.from().equals(p)
+                    || boundary.target().equals(p)) onBoundary=true;
         }
         String kind=OpticalData.kindName(part.kind());
         String state=OpticalData.stateName(r.state());
@@ -265,7 +265,8 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
             case PROCESSOR -> rows.add(new Row(OPTICAL.color,fmt("剂量 %.1f / %.1f J · %s",
                     r.storedJ(),part.capability().requiredDoseJ(),r.ready()?"能力就绪":"剂量累积中"),"",2));
             case SENSOR -> rows.add(new Row(OPTICAL.color,r.sample()
-                    .map(sample -> fmt("信号 %.2f W @ 第 %d 刻",sample.measured().total(),sample.tick()))
+                    .map(sample -> fmt("信号 %.2f W · %s", sample.measured().total(),
+                            OpticalAssemblyText.sampleAgeText(world.ticks() - sample.tick())))
                     .orElse("等待下一次采样"),"",2));
             default -> { }
         }
@@ -277,14 +278,19 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
             for (var link : segment.links()) {
                 if (!link.from().equals(p) || !world.isBreakpoint(link.from(),link.direction())) continue;
                 String target=link.hit().map(hit -> block(hit).toShortString()).orElse("逸出");
-                rows.add(new Row(OPTICAL.color,fmt("断点出 %s → %s · %.2f W",
+                rows.add(new Row(OPTICAL.color,fmt("断点(段内) %s → %s · %.2f W",
                         facingShort(link.direction()),target,link.flux().total()),"",2));
             }
             for (var boundary : segment.boundaries()) {
-                if (boundary.outgoing() || !boundary.target().equals(p)) continue;
-                rows.add(new Row(OPTICAL.color,fmt("断点入 %s · %s → %s · %.2f W",
-                        facingShort(boundary.direction()),block(boundary.from()).toShortString(),
-                        block(boundary.target()).toShortString(),boundary.flux().total()),"",2));
+                if (boundary.outgoing() && boundary.from().equals(p)) {
+                    rows.add(new Row(OPTICAL.color,fmt("断点出 %s → %s · %.2f W",
+                            facingShort(boundary.direction()),block(boundary.target()).toShortString(),
+                            boundary.flux().total()),"",2));
+                } else if (!boundary.outgoing() && boundary.target().equals(p)) {
+                    rows.add(new Row(OPTICAL.color,fmt("断点入 %s · %s → %s · %.2f W",
+                            facingShort(boundary.direction()),block(boundary.from()).toShortString(),
+                            block(boundary.target()).toShortString(),boundary.flux().total()),"",2));
+                }
             }
         }
         return new Observation(level.dimension().location(),at,mask,List.copyOf(rows),null,null);

@@ -46,6 +46,13 @@ public final class OpticalWorld {
                           double storedJ, boolean ready, Optional<SensorSample> sample,
                           double spotRadiusM) {}
 
+    /**
+     * 运行时调度骨架的诊断快照：ticks 为已推进的刻数，solves 为稳态求解次数，
+     * lastSolveTick 为最近一次求解完成后的刻数；energyParts/sensors 是每刻只按需处理的构件。
+     */
+    public record Stats(long ticks, long solves, long lastSolveTick, int parts, int nodes, int edges,
+                        int components, int energyParts, int sensors, int scheduledSensors) {}
+
     /** 整场每刻能量账，逐频段满足 emitted = absorbed + blocked + escaped + unstable。 */
     public record Balance(Spectrum emitted, Spectrum absorbed, Spectrum blocked,
                           Spectrum escaped, Spectrum unstable) {
@@ -115,6 +122,8 @@ public final class OpticalWorld {
         double heatJ;
         double doseJ;
         SensorSample sample;
+        /** 热量/剂量已经按当前 absorbed 结算到的刻数；查询/改功率/存档前按间隔补齐。 */
+        long energyTick;
     }
 
     private final int maxRange;
@@ -139,6 +148,12 @@ public final class OpticalWorld {
             Spectrum.ZERO, Spectrum.ZERO, Spectrum.ZERO);
     private boolean dirty = true;
     private long ticks;
+    private long solves;
+    private long lastSolveTick = -1;
+    /** 仅在需要时推进的构件：热量/剂量按间隔积分，传感器通过到期表采样。 */
+    private final Set<Pos> energyParts = new HashSet<>();
+    private final Set<Pos> sensorParts = new HashSet<>();
+    private final TreeMap<Long, Set<Pos>> sensorDue = new TreeMap<>();
 
     public OpticalWorld() {
         this(DEFAULT_RANGE);
@@ -194,6 +209,8 @@ public final class OpticalWorld {
     /** 同一批编辑中同坐标最后一次生效；结构真正变化时才重编译光路。 */
     public void commit() {
         if (edits.isEmpty()) return;
+        // 改结构/改功率前先把旧功率对应的热量与剂量结算到当前刻，避免丢失或重复积分。
+        settleEnergyTo(ticks);
         boolean changed = false;
         for (Map.Entry<Pos, OpticalPart> entry : edits.entrySet()) {
             Pos pos = entry.getKey();
@@ -201,8 +218,13 @@ public final class OpticalWorld {
             OpticalPart old = next == null ? parts.remove(pos) : parts.put(pos, next);
             if (Objects.equals(old, next)) continue;
             changed = true;
-            if (next == null) states.remove(pos);
-            else if (!next.equals(old) || !states.containsKey(pos)) states.put(pos, new PartState());
+            if (next == null) {
+                states.remove(pos);
+            } else if (!next.equals(old) || !states.containsKey(pos)) {
+                PartState state = new PartState();
+                state.energyTick = ticks;
+                states.put(pos, state);
+            }
         }
         edits = new LinkedHashMap<>();
         if (changed) {
@@ -294,6 +316,7 @@ public final class OpticalWorld {
         }
         componentAnchor = Map.copyOf(nextAnchors);
         components = Map.copyOf(nextComponents);
+        rebuildRuntimeSchedules();
         nodeFlux = new double[0][];
         nodes = List.copyOf(built);
         edges = List.copyOf(builtEdges);
@@ -306,6 +329,77 @@ public final class OpticalWorld {
         beams = List.of();
         balance = new Balance(Spectrum.ZERO, Spectrum.ZERO,
                 Spectrum.ZERO, Spectrum.ZERO, Spectrum.ZERO);
+    }
+
+    /** 按当前构件重建按需处理集合；只影响调度，不改变任何求解结果。 */
+    private void rebuildRuntimeSchedules() {
+        energyParts.clear();
+        sensorParts.clear();
+        sensorDue.clear();
+        for (Map.Entry<Pos, OpticalPart> entry : parts.entrySet()) {
+            Pos pos = entry.getKey();
+            OpticalPart part = entry.getValue();
+            if (part.kind() == OpticalPart.Kind.ABSORBER || part.kind() == OpticalPart.Kind.PROCESSOR) {
+                energyParts.add(pos);
+            } else if (part.kind() == OpticalPart.Kind.SENSOR) {
+                sensorParts.add(pos);
+                scheduleSensor(pos, nextSensorDue(pos));
+            }
+        }
+    }
+
+    private long nextSensorDue(Pos pos) {
+        OpticalPart part = parts.get(pos);
+        PartState state = states.get(pos);
+        if (part == null || state == null) return ticks + 1;
+        long due = state.sample == null
+                ? ticks + 1
+                : state.sample.tick() + part.samplePeriodTicks();
+        return Math.max(ticks + 1, due);
+    }
+
+    private void scheduleSensor(Pos pos, long dueTick) {
+        sensorDue.computeIfAbsent(dueTick, key -> new HashSet<>()).add(pos);
+    }
+
+    /** 热量/剂量是功率对时间的积分；查询或改功率前按实际间隔结算，避免每刻遍历全部构件。 */
+    private void settleEnergyTo(long targetTick) {
+        for (Pos pos : energyParts) settleEnergy(pos, targetTick);
+    }
+
+    private void settleEnergy(Pos pos, long targetTick) {
+        PartState state = states.get(pos);
+        if (state == null || targetTick <= state.energyTick) return;
+        OpticalPart part = parts.get(pos);
+        if (part == null) return;
+        long elapsed = targetTick - state.energyTick;
+        double power = absorbed.getOrDefault(pos, Spectrum.ZERO).total();
+        switch (part.kind()) {
+            case ABSORBER -> state.heatJ += power * elapsed * DT;
+            case PROCESSOR -> {
+                if (power + EPS >= part.capability().requiredPowerW()) {
+                    state.doseJ += power * elapsed * DT;
+                }
+            }
+            default -> { }
+        }
+        state.energyTick = targetTick;
+    }
+
+    /** 传感器按到期表在当前刻采样；只有到期传感器会被处理。 */
+    private void sampleDueSensors() {
+        while (!sensorDue.isEmpty()) {
+            Map.Entry<Long, Set<Pos>> entry = sensorDue.firstEntry();
+            if (entry.getKey() > ticks) break;
+            sensorDue.pollFirstEntry();
+            for (Pos pos : entry.getValue()) {
+                OpticalPart part = parts.get(pos);
+                PartState state = states.get(pos);
+                if (part == null || state == null || part.kind() != OpticalPart.Kind.SENSOR) continue;
+                state.sample = new SensorSample(ticks, measured.getOrDefault(pos, Spectrum.ZERO));
+                scheduleSensor(pos, ticks + part.samplePeriodTicks());
+            }
+        }
     }
 
     /** 设置光源档位，0 关闭，1 满档。只重解，不需要重新编译端口。 */
@@ -331,37 +425,27 @@ public final class OpticalWorld {
         return state.level;
     }
 
-    /** 每刻固定顺序：提交编辑、必要时求解稳态光路、推进能量/剂量、按周期采样。 */
+    /**
+     * 每刻只做常数级调度：提交编辑、仅在脏时求解、推进刻数并按到期表处理传感器；
+     * 吸收体热量/工艺剂量不逐刻遍历，而是在查询、改功率或存档时按实际间隔积分。
+     * 后续时变构件只需把所在分段登记为按采样周期到期，无需改变本方法的每刻复杂度。
+     */
     public void tick() {
         commit();
+        boolean solved = false;
         if (dirty) {
+            settleEnergyTo(ticks);
             solve();
             dirty = false;
+            solved = true;
         }
         ticks++;
-        for (Map.Entry<Pos, OpticalPart> entry : parts.entrySet()) {
-            Pos pos = entry.getKey();
-            OpticalPart part = entry.getValue();
-            PartState state = states.get(pos);
-            Spectrum deposited = absorbed.getOrDefault(pos, Spectrum.ZERO);
-            double power = deposited.total();
-            switch (part.kind()) {
-                case ABSORBER -> state.heatJ += power * DT;
-                case PROCESSOR -> {
-                    if (power + EPS >= part.capability().requiredPowerW()) state.doseJ += power * DT;
-                }
-                case SENSOR -> {
-                    if (state.sample == null || ticks - state.sample.tick() >= part.samplePeriodTicks()) {
-                        state.sample = new SensorSample(ticks,
-                                measured.getOrDefault(pos, Spectrum.ZERO));
-                    }
-                }
-                default -> { }
-            }
-        }
+        if (solved) lastSolveTick = ticks;
+        sampleDueSensors();
     }
 
     private void solve() {
+        solves++;
         int count = nodes.size();
         double[][] flux = new double[count][Spectrum.BANDS];
         Spectrum[] injection = new Spectrum[count];
@@ -645,9 +729,26 @@ public final class OpticalWorld {
         return new Spectrum(bands[0], bands[1], bands[2], bands[3]);
     }
 
+    /** 调度/求解诊断，不触发求解或状态变更以外的副作用。 */
+    public Stats stats() {
+        int scheduled = 0;
+        for (Set<Pos> bucket : sensorDue.values()) scheduled += bucket.size();
+        return new Stats(ticks, solves, lastSolveTick, parts.size(), nodes.size(), edges.size(),
+                components.size(), energyParts.size(), sensorParts.size(), scheduled);
+    }
+
+    public long solves() {
+        return solves;
+    }
+
+    public boolean dirty() {
+        return dirty;
+    }
+
     public Optional<Reading> read(Pos pos) {
         OpticalPart part = parts.get(pos);
         if (part == null) return Optional.empty();
+        settleEnergy(pos, ticks);
         PartState state = states.get(pos);
         Spectrum in = incident.getOrDefault(pos, Spectrum.ZERO);
         Spectrum out = outgoing.getOrDefault(pos, Spectrum.ZERO);
@@ -674,24 +775,50 @@ public final class OpticalWorld {
                 spots.getOrDefault(pos, 0.0)));
     }
 
-    /** 观察断点标记在“某构件的某个出射面”对应的连接上；只影响展示，不影响求解。 */
-    public boolean isBreakpoint(Pos pos, Facing face) {
-        return breakpoints.contains(new OutKey(pos, face));
+    /** 观察断点属于构件之间的连接；两个方向中的任一接口被标记，整条连接都视为断开。 */
+    private boolean connectionBroken(Node node) {
+        if (breakpoints.contains(new OutKey(node.pos, node.face))) return true;
+        if (node.target == null || !node.accepted) return false;
+        for (Node other : nodes) {
+            if (other.pos.equals(node.target) && other.target != null && other.accepted
+                    && other.target.equals(node.pos)
+                    && breakpoints.contains(new OutKey(other.pos, other.face))) return true;
+        }
+        return false;
     }
 
-    /** 设置或取消观察断点；必须指向一条当前有效且被目标接受的连接。 */
-    public boolean setBreakpoint(Pos pos, Facing face, boolean enabled) {
-        commit();
-        boolean valid = false;
+    /** 观察断点只影响展示；同一连接两端接口会同时报告为断点。 */
+    public boolean isBreakpoint(Pos pos, Facing face) {
+        if (breakpoints.contains(new OutKey(pos, face))) return true;
         for (Node node : nodes) {
             if (node.pos.equals(pos) && node.face == face && node.target != null && node.accepted) {
-                valid = true;
+                return connectionBroken(node);
+            }
+        }
+        return false;
+    }
+
+    /** 设置或取消一条构件间连接的观察断点；从任一端接口操作都会作用于同一条连接。 */
+    public boolean setBreakpoint(Pos pos, Facing face, boolean enabled) {
+        commit();
+        Node found = null;
+        for (Node node : nodes) {
+            if (node.pos.equals(pos) && node.face == face && node.target != null && node.accepted) {
+                found = node;
                 break;
             }
         }
-        if (!valid) return false;
-        if (enabled) breakpoints.add(new OutKey(pos, face));
-        else breakpoints.remove(new OutKey(pos, face));
+        if (found == null) return false;
+        if (enabled) {
+            if (!connectionBroken(found)) breakpoints.add(new OutKey(pos, face));
+        } else {
+            for (Node node : nodes) {
+                if (node.target == null || !node.accepted) continue;
+                boolean samePair = (node.pos.equals(found.pos) && node.target.equals(found.target))
+                        || (node.pos.equals(found.target) && node.target.equals(found.pos));
+                if (samePair) breakpoints.remove(new OutKey(node.pos, node.face));
+            }
+        }
         return true;
     }
 
@@ -708,7 +835,7 @@ public final class OpticalWorld {
         Map<Pos, List<Pos>> adjacency = new HashMap<>();
         for (Node node : nodes) {
             if (node.target == null || !node.accepted) continue;
-            if (breakpoints.contains(new OutKey(node.pos, node.face))) continue;
+            if (connectionBroken(node)) continue;
             adjacency.computeIfAbsent(node.pos, key -> new ArrayList<>()).add(node.target);
             adjacency.computeIfAbsent(node.target, key -> new ArrayList<>()).add(node.pos);
         }
@@ -747,17 +874,19 @@ public final class OpticalWorld {
             boolean accepted = node.target != null && node.accepted;
             boolean toInside = accepted && visited.contains(node.target);
             Spectrum flux = i < nodeFlux.length ? spectrum(nodeFlux[i]) : Spectrum.ZERO;
-            boolean broken = breakpoints.contains(new OutKey(node.pos, node.face));
+            boolean broken = connectionBroken(node);
             if (fromInside) {
                 Outcome outcome = node.target == null ? Outcome.ESCAPED
                         : node.accepted ? Outcome.TRANSMITTED : Outcome.BLOCKED;
-                links.add(new Link(node.pos, node.face, Optional.ofNullable(node.target),
-                        node.distance, flux, outcome));
-                if (outcome == Outcome.BLOCKED) blocked = blocked.plus(flux);
-                else if (outcome == Outcome.ESCAPED) escaped = escaped.plus(flux);
-                else if (broken && !toInside) {
+                if (outcome == Outcome.TRANSMITTED && broken && !toInside) {
+                    // 跨观察断点的连接只计入边界，不放进当前段内部光路。
                     outflow = outflow.plus(flux);
                     boundaries.add(new Boundary(true, node.pos, node.face, node.target, flux));
+                } else {
+                    links.add(new Link(node.pos, node.face, Optional.ofNullable(node.target),
+                            node.distance, flux, outcome));
+                    if (outcome == Outcome.BLOCKED) blocked = blocked.plus(flux);
+                    else if (outcome == Outcome.ESCAPED) escaped = escaped.plus(flux);
                 }
             } else if (accepted && toInside && broken) {
                 inflow = inflow.plus(flux);
@@ -816,6 +945,7 @@ public final class OpticalWorld {
         if (part == null || state == null || part.kind() != OpticalPart.Kind.ABSORBER) {
             return Double.NaN;
         }
+        settleEnergy(pos, ticks);
         return AMBIENT_C + state.heatJ / part.heatCapacityJPerK();
     }
 
@@ -833,6 +963,7 @@ public final class OpticalWorld {
 
     /** 存档是明确提交点，不推进时间。读档后按结构重建光路并恢复运行时状态。 */
     public byte[] snapshot() throws IOException {
+        settleEnergyTo(ticks);
         commit();
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (DataOutputStream out = new DataOutputStream(bytes)) {
@@ -915,6 +1046,7 @@ public final class OpticalWorld {
                 state.level = in.readDouble();
                 state.heatJ = in.readDouble();
                 state.doseJ = in.readDouble();
+                state.energyTick = world.ticks;
                 if (in.readBoolean()) {
                     long tick = in.readLong();
                     Spectrum measured = readSpectrum(in);
@@ -932,8 +1064,10 @@ public final class OpticalWorld {
                 }
             }
             if (in.read() != -1) throw new IOException("Unexpected trailing data");
+            world.rebuildRuntimeSchedules();
             world.solve();
             world.dirty = false;
+            world.lastSolveTick = world.ticks;
             return world;
         } catch (IllegalArgumentException failure) {
             throw new IOException("Invalid optical data", failure);
