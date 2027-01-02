@@ -63,7 +63,7 @@
 
 ## 版本管理
 
-共同开发基线为 `origin/develop`，旧的 `milestone/m2-neoforge` 保留历史。已有克隆先确认远端指向 `HHZwty/Principia`，更新远端引用后从 `origin/develop` 新建功能分支，PR 目标选择 `develop`。
+共同开发基线为 `origin/develop`，旧的 `milestone/m2-neoforge` 已合入，历史可从 `develop` 追溯。已有克隆先确认远端指向 `HHZwty/Principia`，更新远端引用后从 `origin/develop` 新建功能分支，PR 目标选择 `develop`。
 
 `main` 只收已验收的大版本。新功能从最新的 `origin/develop` 开 `feature/<名称>` 短分支，测试和 PR 互审通过后再合入 `develop`；积累较大变动且稳定后再合入 `main`。prototype-pre-m0 对应原始代码，v0.0.1-m0 对应第一份可复现实验基线。对照旧版时可用 git worktree add --detach ../principia-reference v0.0.1-m0，避免覆盖当前工作。build 目录只放本地结果，里程碑数据保存到 docs 下的独立目录。
 

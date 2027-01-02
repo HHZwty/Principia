@@ -4,7 +4,8 @@
 
 ## 分支与合并
 
-- `develop` 是日常集成分支，功能、修复和文档 PR 默认都指向它。`main` 只接收验收通过的发布，不直接在这两个分支开发。
+- `develop` 是日常集成分支，功能、修复和文档 PR 默认都指向它。不直接在 `develop` 或 `main` 上开发。
+- `main` 以分科开发前的共同基线（`e85ae97`）起步。此后仅在重大更新验收通过后，通过 `develop` → `main` 的 PR 同步。日常功能、修复和预览包不单独同步到 `main`。
 - 分支名用小写英文和短横线：`feature/optical-tachometer`、`fix/belt-refund`、`docs/contributing`、`refactor/observation-api`。确实依赖未合并分支时，在 PR 写明依赖与基线，先合前置再复核差异。
 - 不强推共享分支，不重写他人提交，不移动已发布标签。共享分支回退用 `git revert`，涉及存档时先确认降级是否可读。
 
