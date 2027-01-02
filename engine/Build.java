@@ -10,7 +10,7 @@ import java.util.spi.ToolProvider;
 /** Offline build. Compile each source set against only its declared dependencies. */
 public class Build {
     private static final String SEP = File.pathSeparator;
-    private static final List<String> MODULES = List.of("foundation", "mechanics", "optics");
+    private static final List<String> MODULES = List.of("api", "runtime", "mechanics", "optics");
 
     private static void tool(String name, List<String> args) {
         int status = ToolProvider.findFirst(name).orElseThrow().run(System.out, System.err, args.toArray(String[]::new));
@@ -41,10 +41,10 @@ public class Build {
         boolean single = MODULES.contains(task);
         Path temp = Files.createTempDirectory(Files.createDirectories(Path.of("build")), "engine-");
         try {
-            Path base = Files.createDirectory(temp.resolve("foundation"));
+            Path base = Files.createDirectory(temp.resolve("api"));
             var bundle = new ArrayList<>(List.of("--create", "--file", "build/principia-core.jar"));
             for (String module : MODULES) {
-                boolean foundation = module.equals("foundation");
+                boolean foundation = module.equals("api") || module.equals("runtime");
                 if (single && !foundation && !module.equals(task)) continue;
                 String src = "engine/" + module + "/src/";
                 Path classes = temp.resolve(module);
@@ -66,11 +66,13 @@ public class Build {
                     if (task.equals("bench") || task.equals("all")) run(cp, "industry.core.Benchmark");
                 } else if (check) run(cp, "industry.optics.OpticalRegression");
             }
+            tool("jar", List.of("--create", "--file", "build/principia-foundation.jar",
+                    "-C", base.toString(), ".", "-C", temp.resolve("runtime").toString(), "."));
             if (!single) tool("jar", bundle);
             if (task.equals("test") || task.equals("bench") || task.equals("all")) {
                 Path tests = temp.resolve("integration-tests");
                 String cp = "build/principia-core.jar";
-                compile("engine/integration/src/test/java", tests, cp);
+                compile("tests/integration/src/test/java", tests, cp);
                 String entry = "industry.integration.SchedulerRegression";
                 if (!task.equals("bench")) run(cp + SEP + tests, entry);
                 if (!task.equals("test")) run(cp + SEP + tests, entry, "bench");

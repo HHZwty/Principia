@@ -17,11 +17,11 @@
 | 旧存档升级 | 旧版写档 11 / 11，新版读档 11 / 11 | 用 alpha.20.1 的测试模组保持用例不变，仅替换主模组。复核 4/3 变速锁、3∶1 皮带、剪板机手动与制动、80% 和 88% 连轧、跨区块一次交付 |
 | 普通独立服 | 建档和重启检查通过 | 仅装候选模组，不装 GameTest。回环地址，零真人连接。重启时 Yggdrasil 公钥获取失败，未验证在线登录 |
 
-复查内核运行 `./build.ps1 test`，构建运行 `./minecraft/build-local.ps1`。游戏检查入口为 [MillTest.java](../../minecraft/src/gametest/java/checks/MillTest.java)。从空测试世界开始，依次以默认参数、`-Dprincipia.test.restart=write`、`-Dprincipia.test.restart=read` 启动隔离 GameTest，保留同一存档。旧版迁移必须使用独立副本，禁止用旧模组回开升级后的世界。
+复查内核运行 `./build.ps1 test`，构建运行 `./mods/build-local.ps1`。游戏检查入口为 [MillTest.java](../../tests/gametest/java/checks/MillTest.java)。从空测试世界开始，依次以默认参数、`-Dprincipia.test.restart=write`、`-Dprincipia.test.restart=read` 启动隔离 GameTest，保留同一存档。旧版迁移必须使用独立副本，禁止用旧模组回开升级后的世界。
 
 ## 负载台记录
 
-在 [试车说明](../../minecraft/README.md) 的默认 40 kN·m 电机上，每 30 个游戏刻取一次轴速再切档。四次角速度为 2.999826、1.499975、0、2.999826 rad/s。20 kN·m 档的制动吸收约为 30 kW。60 kN·m 档堵转，卸载后重新起动。三轮结果一致。
+在 [试车说明](../../mods/README.md) 的默认 40 kN·m 电机上，每 30 个游戏刻取一次轴速再切档。四次角速度为 2.999826、1.499975、0、2.999826 rad/s。20 kN·m 档的制动吸收约为 30 kW。60 kN·m 档堵转，卸载后重新起动。三轮结果一致。
 
 | alpha.22 最近 100 个工坊运行刻 | 均值 μs | P95 μs | 最大 μs | 内核推进均值 μs |
 | --- | ---: | ---: | ---: | ---: |

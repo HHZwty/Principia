@@ -1,6 +1,6 @@
 # 光学引擎的 Minecraft 接入
 
-第一版接入沿用机械侧的“区块内独立求解、服务端持有真值、方块只作外壳”的边界。方块、方块实体与数据见 `minecraft/src/main/java/principia/` 下的 `OpticalBlock`、`OpticalBlockEntity`、`OpticalData`、`OpticalComponent`。
+第一版接入沿用机械侧的“区块内独立求解、服务端持有真值、方块只作外壳”的边界。方块、方块实体与数据见 `mods/optics/src/main/java/principia/` 下的 `OpticalBlock`、`OpticalBlockEntity`、`OpticalData`、`OpticalComponent`。
 
 ## 方块
 
@@ -18,7 +18,7 @@
 - 空手右键任意光学方块：打开统一的光路网络面板，查看该方块所在的整个结构连通网络（见下节）。
 - 观察扳手右键：聊天栏打印单方块状态、入射/出射/吸收功率与光斑；潜行右键循环档位/转向面。
 - 已放置后潜行右键：反射镜/分光器循环转向面；其余种类在合法档位间循环。
-- 方块朝向由 `facing` 决定，反射镜/分光器的第二个面由 `turn` 决定；模型资源由 `minecraft/tools/assets.py` 生成。
+- 方块朝向由 `facing` 决定，反射镜/分光器的第二个面由 `turn` 决定；模型资源由 `mods/tools/assets.py` 生成。
 
 ## 数据与推进
 

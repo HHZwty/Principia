@@ -1,6 +1,6 @@
 # M2.5 · 区域调度与跨学科信号
 
-[调度器源码](foundation/src/main/java/industry/foundation/SimulationScheduler.java) · [可运行的轧机与光路样例](integration/src/test/java/industry/integration/SchedulerRegression.java) · [路线图](../PLAN.md#engine)
+[调度器源码](runtime/src/main/java/industry/runtime/SimulationScheduler.java) · [可运行的轧机与光路样例](../tests/integration/src/test/java/industry/integration/SchedulerRegression.java) · [路线图](../PLAN.md#engine)
 
 在仓库根目录运行 `./build.ps1 test` 或 `./build.sh test`。将任务换成 `all` 可重跑基准。单科命令仍不加载另一学科。
 
