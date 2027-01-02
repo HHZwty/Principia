@@ -1,5 +1,10 @@
 package principia;
 
+import industry.foundation.Axis;
+import industry.foundation.Pos;
+import industry.foundation.Port;
+import industry.foundation.Connection;
+
 import industry.core.*;
 import java.util.HashMap;
 import java.util.Map;

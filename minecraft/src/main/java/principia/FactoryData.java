@@ -1,12 +1,12 @@
 package principia;
 
-import industry.core.Axis;
+import industry.foundation.Axis;
 import industry.core.Lane;
 import industry.core.Kind;
 import industry.core.Part;
 import industry.core.Nip;
 import java.util.HashSet;
-import industry.core.Pos;
+import industry.foundation.Pos;
 import industry.core.Workshop;
 import java.io.IOException;
 import java.io.UncheckedIOException;

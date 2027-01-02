@@ -1,6 +1,6 @@
 package principia;
 
-import industry.core.Axis;
+import industry.foundation.Axis;
 import industry.core.Lane;
 import java.util.LinkedHashMap;
 import net.minecraft.core.BlockPos;

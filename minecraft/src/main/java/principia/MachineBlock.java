@@ -1,6 +1,6 @@
 package principia;
 
-import industry.core.Axis;
+import industry.foundation.Axis;
 import industry.core.Part;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;

@@ -16,7 +16,7 @@ try {
         Where-Object { $_.FullName -notmatch '[/\\]net[/\\](minecraft|neoforged[/\\]neoforge)[/\\]' }).FullName
     New-Item -ItemType Directory -Force -Path ../build | Out-Null
     $out = Join-Path (Resolve-Path ..) "build/mod-$([guid]::NewGuid().ToString('N'))"
-    $sources = @(Get-ChildItem ../src/main/java,src/main/java -Recurse -Filter *.java -File)
+    $sources = @(Get-ChildItem ../engine/foundation/src/main/java,../engine/mechanics/src/main/java,../engine/optics/src/main/java,src/main/java -Recurse -Filter *.java -File)
     & "$Jdk/bin/javac" --release 21 -proc:none -encoding UTF-8 -classpath ($cp -join ';') -d $out $sources.FullName
     if ($LASTEXITCODE) { throw 'Mod compilation failed' }
     $descriptor = Get-Content -Raw -Encoding UTF8 src/main/resources/META-INF/neoforge.mods.toml

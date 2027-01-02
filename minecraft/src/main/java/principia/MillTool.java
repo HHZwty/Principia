@@ -1,5 +1,8 @@
 package principia;
 
+import industry.foundation.Axis;
+import industry.foundation.Pos;
+
 import industry.core.*;
 import java.util.LinkedHashMap;
 import java.util.Locale;

@@ -1,6 +1,6 @@
 package principia;
 
-import industry.core.Pos;
+import industry.foundation.Pos;
 import industry.optics.Facing;
 import industry.optics.OpticalPart;
 import industry.optics.OpticalWorld;

@@ -1,0 +1,25 @@
+# PRINCIPIA 仿真引擎
+
+在仓库根目录运行。使用完整 JDK 17 或更高版本，编译目标为 Java 17。PowerShell 用 `./build.ps1 mechanics`，Bash 用 `./build.sh optics`，两边支持相同任务。
+
+| 任务 | 编译与运行范围 |
+| --- | --- |
+| `mechanics` | foundation + mechanics，运行轧线、交接和存档回归 |
+| `optics` | foundation + optics，运行光路、探测器和能量回归 |
+| `test` | 分别运行两组回归，各自的类路径不包含另一学科 |
+| `all` | 另跑机械回放和基准，输出到 build 目录 |
+
+[离线构建入口](Build.java) 每次使用新的输出目录。完整构建生成 `principia-foundation.jar`、`principia-mechanics.jar`、`principia-optics.jar`，并保留旧入口 `principia-core.jar` 作为合并库。单科任务只更新对应库和底座。使用时选合并库或底座加学科库，避免重复类。它们都不能直接放入游戏 mods 目录。
+
+## 合并旧分支
+
+- 原 `src/main/java/industry/optics` 移至 [optics](optics/src/main/java/industry/optics)，原机械类位于 [mechanics](mechanics/src/main/java/industry/core)，机械包名仍为 `industry.core`。测试和机械存档样本跟随所属模块。
+- `Axis`、`Pos`、`Port`、`IndustrialModule`、`Connection` 改从 `industry.foundation` 导入。旧的 Java 调用方需要更新导入并重新编译。原有游戏注册 ID 和快照格式不变。
+- 两科都实现 [Simulation](foundation/src/main/java/industry/foundation/Simulation.java)。本地第 n 刻用 `advance(new SimulationStep(n))` 推进区间 [n, n+1)，每刻 0.05 秒，一格一米。重复或跳过区间会在执行前报错。暂停区域保留自己的刻号。原有 tick 和游戏安全联锁入口继续可用。
+- 游戏适配仍由 minecraft 工程统一编译，服务端世界采样和区块加载策略保留在游戏侧。跨学科同步提交、光学测速和可选安装见 [Plan](../PLAN.md#engine)。
+
+## 首轮验证
+
+以 alpha.22.1 为对照。机械 41 个主用例及附加检查、光学 16 个用例通过。两科的存档恢复测试新增时间步校验。正常与堵转 CSV 逐字节相同。另用旧游戏包与新合并库跑相同的双辊和光源、探测器、吸收器场景，31 刻送料，40 刻恢复，100 刻的轴相位、转速、探测器读数与两套快照一致。
+
+Windows 本地 NeoForge 21.1.228 整包通过隔离服常规、写档、重启读档三轮检查，每轮 13 项。Bash 入口在 Windows Git Bash 下跑过光学测试，Linux Gradle 与双人客户端仍待验证。本轮未发布新游戏版本。

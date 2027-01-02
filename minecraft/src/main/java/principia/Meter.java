@@ -1,5 +1,7 @@
 package principia;
 
+import industry.foundation.Pos;
+
 import industry.core.*;
 import java.util.List;
 import java.util.Locale;

@@ -1,6 +1,6 @@
 package principia;
 
-import industry.core.Axis;
+import industry.foundation.Axis;
 import industry.core.Part;
 import java.util.Locale;
 import net.neoforged.neoforge.registries.DeferredBlock;

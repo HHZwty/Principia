@@ -8,7 +8,9 @@ def modVersion = (descriptor =~ /(?m)^version="([^"]+)"/)[0][1]
 version = "${modVersion}+mc1.21.1"
 base.archivesName = 'principia'
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
-sourceSets.main.java.srcDir '../src/main/java'
+['foundation', 'mechanics', 'optics'].each { name ->
+    sourceSets.main.java.srcDir "../engine/$name/src/main/java"
+}
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 neoForge {
     version = '21.1.252'

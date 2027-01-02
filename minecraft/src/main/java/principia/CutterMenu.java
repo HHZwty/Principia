@@ -1,5 +1,8 @@
 package principia;
 
+import industry.foundation.Axis;
+import industry.foundation.Pos;
+
 import industry.core.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;

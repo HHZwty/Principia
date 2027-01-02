@@ -84,7 +84,7 @@ final class MillMenu extends AbstractContainerMenu {
         return w.speed(original.a().start())==0 && w.speed(original.b().start())==0;
     }
     private static int torque(double n) { return (int)Math.min(32767,Math.round(Math.abs(n)/100)); }
-    static Status status(Workshop w,Nip nip,MillControl c,Workshop.Reading reading,boolean pending,java.util.List<industry.core.Pos> missing) {
+    static Status status(Workshop w,Nip nip,MillControl c,Workshop.Reading reading,boolean pending,java.util.List<industry.foundation.Pos> missing) {
         Status status;
         var strip=w.strip(Lane.of(nip)).orElse(null);
         if (c.mode==MillControl.Mode.EMERGENCY) status=Status.EMERGENCY;

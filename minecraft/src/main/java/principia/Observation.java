@@ -1,5 +1,8 @@
 package principia;
 
+import industry.foundation.Axis;
+import industry.foundation.Pos;
+
 import industry.core.*;
 import industry.optics.Facing;
 import industry.optics.OpticalPart;

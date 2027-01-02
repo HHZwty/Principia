@@ -1,0 +1,74 @@
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.spi.ToolProvider;
+
+/** Offline build. Compile each source set against only its declared dependencies. */
+public class Build {
+    private static final String SEP = File.pathSeparator;
+    private static final List<String> MODULES = List.of("foundation", "mechanics", "optics");
+
+    private static void tool(String name, List<String> args) {
+        int status = ToolProvider.findFirst(name).orElseThrow().run(System.out, System.err, args.toArray(String[]::new));
+        if (status != 0) throw new IllegalStateException(name + " failed: " + status);
+    }
+
+    private static void compile(String source, Path output, String classpath) throws IOException {
+        var args = new ArrayList<>(List.of("--release", "17", "-encoding", "UTF-8", "-proc:none",
+                "-Xlint:all", "-Werror", "-classpath", classpath, "-d", output.toString()));
+        try (var paths = Files.walk(Path.of(source))) {
+            paths.filter(p -> p.toString().endsWith(".java")).map(Path::toString).sorted().forEach(args::add);
+        }
+        tool("javac", args);
+    }
+
+    private static void run(String cp, String entry) throws Exception {
+        String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        int status = new ProcessBuilder(java, "-Xms256m", "-Xmx1g", "-cp", cp, entry).inheritIO().start().waitFor();
+        if (status != 0) throw new IllegalStateException(entry + " failed: " + status);
+    }
+
+    public static void main(String[] args) throws Exception {
+        String task = args.length == 0 ? "test" : args[0];
+        if (!List.of("build", "test", "replay", "bench", "all", "mechanics", "optics").contains(task))
+            throw new IllegalArgumentException("Unknown build task: " + task);
+        boolean single = MODULES.contains(task);
+        Path temp = Files.createTempDirectory(Files.createDirectories(Path.of("build")), "engine-");
+        try {
+            Path base = Files.createDirectory(temp.resolve("foundation"));
+            var bundle = new ArrayList<>(List.of("--create", "--file", "build/principia-core.jar"));
+            for (String module : MODULES) {
+                boolean foundation = module.equals("foundation");
+                if (single && !foundation && !module.equals(task)) continue;
+                String src = "engine/" + module + "/src/";
+                Path classes = temp.resolve(module);
+                compile(src + "main/java", classes, base.toString());
+                var files = List.of("-C", classes.toString(), ".");
+                bundle.addAll(files);
+                var jar = new ArrayList<>(List.of("--create", "--file", "build/principia-" + module + ".jar"));
+                jar.addAll(files);
+                tool("jar", jar);
+                if (foundation || task.equals("build")) continue;
+                String cp = base + SEP + classes;
+                Path tests = temp.resolve(module + "-tests");
+                compile(src + "test/java", tests, cp);
+                cp += SEP + tests;
+                boolean check = task.equals("test") || task.equals("all") || single;
+                if (module.equals("mechanics")) {
+                    if (check) run(cp, "industry.core.Regression");
+                    if (task.equals("replay") || task.equals("all")) run(cp, "industry.core.Replay");
+                    if (task.equals("bench") || task.equals("all")) run(cp, "industry.core.Benchmark");
+                } else if (check) run(cp, "industry.optics.OpticalRegression");
+            }
+            if (!single) tool("jar", bundle);
+        } finally {
+            try (var paths = Files.walk(temp)) {
+                for (Path p : paths.sorted(Comparator.reverseOrder()).toList()) Files.delete(p);
+            }
+        }
+    }
+}

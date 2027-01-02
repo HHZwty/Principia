@@ -32,6 +32,6 @@ final class CvtBlock extends MachineBlock {
     @Override public BlockState rotate(BlockState state,Rotation rotation) { return point(state,rotation.rotate(output(state))); }
     @Override public BlockState mirror(BlockState state,Mirror mirror) { return point(state,mirror.mirror(output(state))); }
     @Override industry.core.Part part(BlockState state) {
-        return type.part(industry.core.Axis.valueOf(state.getValue(AXIS).name()),state.getValue(POSITIVE)?0:1);
+        return type.part(industry.foundation.Axis.valueOf(state.getValue(AXIS).name()),state.getValue(POSITIVE)?0:1);
     }
 }
