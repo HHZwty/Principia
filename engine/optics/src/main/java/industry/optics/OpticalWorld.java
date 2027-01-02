@@ -31,7 +31,7 @@ import java.util.TreeSet;
  * 构件通过 {@link OpticalPart} 声明输入面、输出面、散射系数和自身能力；
  * 光源档位、吸收热量、工艺剂量与传感器采样保持值保存在本对象的运行时状态中。
  */
-public final class OpticalWorld implements industry.foundation.Simulation {
+public final class OpticalWorld implements industry.foundation.Checkpointable {
     public static final double DT = industry.foundation.SimulationStep.SECONDS;
     public static final double AMBIENT_C = 20.0;
     public static final int DEFAULT_RANGE = 64;

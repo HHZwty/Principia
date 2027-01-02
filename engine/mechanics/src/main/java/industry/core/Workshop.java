@@ -40,7 +40,7 @@ import java.util.TreeMap;
  * // 游戏每刻调用一次 w.tick()，通过 pendingOutputs() 查看、collect() 领取。
  * </pre>
  */
-public final class Workshop implements industry.foundation.Simulation {
+public final class Workshop implements industry.foundation.Checkpointable {
     public enum State {
         EMPTY, WAITING, MOVING, STALLED, WRONG_DIRECTION, NO_GRIP,
         CLOSED_GAP, UNSUPPORTED, OUTPUT_BLOCKED,
