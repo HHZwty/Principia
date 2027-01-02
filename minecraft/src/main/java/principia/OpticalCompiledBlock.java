@@ -63,7 +63,7 @@ final class OpticalCompiledBlock extends Block implements EntityBlock {
     @Override
     protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState old, boolean moved) {
         super.onPlace(state, level, pos, old, moved);
-        if (level instanceof ServerLevel server && !old.is(this)) {
+        if (level instanceof ServerLevel server && !old.equals(state)) {
             OpticalData.of(server).sync(server, pos, state);
         }
     }

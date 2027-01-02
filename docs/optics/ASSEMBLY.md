@@ -1,6 +1,6 @@
 # 光学组装 · 设计草案
 
-状态：组装里程碑设计，供核心与 Minecraft 接入实现使用。本文定义玩法语义、目录基线、边缘接口/转换、数据边界和分阶段范围；实际注册值以 `industry.optics.assembly.OpticalAssemblies` 为准。当前进度：Phase 1、Phase 2 已完成；Phase 2.5 边缘接口模型本轮接入；Phase 3/4 待做。
+状态：组装里程碑设计，供核心与 Minecraft 接入实现使用。本文定义玩法语义、目录基线、边缘接口/转换、数据边界和分阶段范围；实际注册值以 `industry.optics.assembly.OpticalAssemblies` 为准。当前进度：Phase 1、Phase 2、Phase 2.5 已完成；运行时调度骨架（脏区块/按需状态/传感器到期表/求解统计）已落地；Phase 3 周期调制、信号与有源转换待做；Phase 4 待做。
 
 ## 1. 目标
 
@@ -347,7 +347,8 @@ Phase 1/2 运行时使用 `staticPart` 的平均响应 0.945；周期描述符�
 
 ### Phase 3：运行时周期调制、信号/控制与有源转换（新任务，需 Phase 1/2.5）
 
-- 扩展运行时按 tick 评估 `ResponseModulation`（先 cosine，可加 step），保存相位/计时器；每 tick 重解并核对能量守恒、热/剂量积分。
+- 调度前置骨架已落地（见下）：`OpticalData` 不再每刻扫描全部构件，`OpticalWorld` 只按需积分热量/剂量、按到期表采样传感器，纯静态网络只在结构/功率变化后求解一次；后续周期调制按分段采样到期重解，不逐刻全量重解。
+- 扩展运行时按采样周期评估 `ResponseModulation`（先 cosine，可加 step），保存相位/计时器；到期分段重解并核对能量守恒；热量/剂量/传感器按实际间隔积分，不因采样变慢而丢失能量账。
 - 传感器读数接信号输出（红石/比较器或机械控制口），光强→控制信号；光功率主动增益另行设计，不在本阶段偷偷实现。
 - 实现 `photoelectric_core` 的 `optical_to_electrical` 运行期转换：必须接通 `power_in` 能量端口，按 `efficiency=0.7`、`linear_threshold` 约束输出；无能量/无输入时输出 0，被转换光功率和损耗计入能量账，不能免费增益或重复计费。
 
