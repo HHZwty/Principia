@@ -314,7 +314,6 @@ public final class Workshop implements industry.foundation.Checkpointable {
     /** 同一批内同坐标最后一次写入生效。已提交的结构在下一次提交前保持可读。 */
     public void commit() {
         if (edits.isEmpty()) return;
-        footprint = null;
         Set<Pos> changed = new HashSet<>();
         boolean geometry = false;
         for (var entry : edits.entrySet()) {
@@ -588,35 +587,6 @@ public final class Workshop implements industry.foundation.Checkpointable {
         commit();
         Station station = stations.get(lane);
         return station == null ? Optional.empty() : Optional.ofNullable(station.extract());
-    }
-
-    private record Chunk(int x, int z) {
-        static Chunk of(Pos p) { return new Chunk(p.x() >> 4, p.z() >> 4); }
-    }
-    private Set<Chunk> footprint;
-
-    @FunctionalInterface public interface ChunkAvailability {
-        boolean loaded(int chunkX, int chunkZ);
-    }
-
-    /**
-     * One workshop per complete machine. Query a stable, non-loading chunk view before
-     * applying edits or advancing time. A missing chunk is not a brake or a removal.
-     * Callers must also suspend external inventory transfers while the machine is paused.
-     */
-    public boolean tickIfLoaded(ChunkAvailability chunks) {
-        Objects.requireNonNull(chunks);
-        if (footprint == null) {
-            footprint = new HashSet<>();
-            for (Pos p : parts.keySet()) footprint.add(Chunk.of(p));
-        }
-        for (Chunk c : footprint) if (!chunks.loaded(c.x(), c.z())) return false;
-        for (Pos p : edits.keySet()) {
-            Chunk c = Chunk.of(p);
-            if (!footprint.contains(c) && !chunks.loaded(c.x(), c.z())) return false;
-        }
-        tick();
-        return true;
     }
 
     public void tick() {

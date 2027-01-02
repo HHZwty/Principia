@@ -138,50 +138,7 @@ public final class Regression {
         try { return Workshop.restore(w.snapshot()); }
         catch (java.io.IOException ex) { throw new AssertionError(ex); }
     }
-    private static void chunkPause() {
-        // X = -32..31, including both sides of zero. The motor and mill are three seams apart.
-        Workshop w = new Workshop();
-        Pos roll = new Pos(30, 0, 4), motor = new Pos(-32, 0, 4);
-        Lane lane = new Lane(roll, Z);
-        rolls(w, roll, .49, 3, 40000, false);
-        for (int x = -31; x <= 27; x++) w.place(new Pos(x, 0, 4), Part.shaft(X));
-        w.place(motor, Part.motor(X, 3, 40000));
-        var loaded = new java.util.HashSet<>(List.of(-2, -1, 0, 1));
-        Workshop.ChunkAvailability view = (x, z) -> z == 0 && loaded.contains(x);
-        for (int i = 0; i < 300; i++) check(w.tickIfLoaded(view), "loaded seam blocked");
-        check(w.speed(roll) > 0, "motor did not reach remote roll");
-        near(w.speed(motor), w.speed(roll));
-        feed(w, lane, 1, STOCK);
-        check(w.tickIfLoaded(view), "bite");
-        double progress = w.read(lane).orElseThrow().progress();
-        check(progress > 0 && progress < 1, "no live batch");
-        try {
-            byte[] frozen = w.snapshot();
-            Workshop reference = Workshop.restore(frozen);
-            loaded.remove(-1);
-            for (int i = 0; i < 100; i++) check(!w.tickIfLoaded(view), "partial tick");
-            check(java.util.Arrays.equals(frozen, w.snapshot()), "paused state changed");
-            w = Workshop.restore(frozen);
-            loaded.remove(0);
-            loaded.add(-1);
-            check(!w.tickIfLoaded(view), "resumed before last chunk");
-            loaded.add(0);
-            check(w.tickIfLoaded(view), "failed to resume");
-            reference.tick();
-            check(java.util.Arrays.equals(reference.snapshot(), w.snapshot()), "offline catch-up");
-        } catch (java.io.IOException failure) { throw new AssertionError(failure); }
-        for (int i = 0; i < 300; i++) check(w.tickIfLoaded(view), "unexpected pause");
-        grade(only(w));
-        w.place(new Pos(32, 0, 4), Part.shaft(X));
-        check(!w.tickIfLoaded(view), "new chunk omitted");
-        loaded.add(2);
-        check(w.tickIfLoaded(view), "new chunk unavailable");
-        loaded.remove(2);
-        check(!w.tickIfLoaded(view), "stale footprint after edit");
-    }
-
     public static void main(String[] args) throws java.io.IOException {
-        run("four-chunk mill freeze, restore and single delivery", Regression::chunkPause);
         run("rotary-shear ratio, throughput and volume", () -> {
             for (boolean fast:new boolean[]{false,true}) {
                 long last=0;

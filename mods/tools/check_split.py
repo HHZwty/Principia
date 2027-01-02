@@ -10,7 +10,8 @@ ROOT = MODS / 'foundation/src/main/resources'
 META = 'META-INF/neoforge.mods.toml'
 VERSION = tomllib.loads((ROOT / META).read_text(encoding='utf-8'))['mods'][0]['version']
 PACKAGES = {
-    'foundation': ('principia/Principia.class', 'industry/runtime/SimulationScheduler.class'),
+    'foundation': ('principia/Principia.class', 'industry/runtime/SimulationScheduler.class',
+                   'industry/foundation/MachineLayout.class', 'industry/runtime/MachineRuntime.class'),
     'mechanics': ('principia/mechanics/Mechanics.class', 'industry/core/Workshop.class'),
     'optics': ('principia/optics/Optics.class', 'industry/optics/OpticalWorld.class'),
 }

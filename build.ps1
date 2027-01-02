@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('build','test','replay','bench','all','mechanics','optics')]
+    [ValidateSet('build','test','replay','bench','all','mechanics','optics','core-check')]
     [string]$Task = 'test',
     [string]$Jdk = $env:JAVA_HOME
 )

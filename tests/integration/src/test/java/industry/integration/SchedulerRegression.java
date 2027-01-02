@@ -27,9 +27,13 @@ public final class SchedulerRegression {
     }
 
     static Workshop mill() {
+        return mill(ROOT);
+    }
+
+    static Workshop mill(Pos root) {
         Workshop mill = new Workshop();
         for (int y = 0; y < 2; y++) {
-            Pos p = ROOT.offset(Y, y);
+            Pos p = root.offset(Y, y);
             mill.place(p, Part.roll(X, .49, false));
             for (int side : new int[]{-1, 1}) {
                 Pos support = p.offset(X, side);
@@ -38,7 +42,7 @@ public final class SchedulerRegression {
             }
             mill.place(p.offset(X, -2), Part.gear(X, 40));
         }
-        mill.place(ROOT.offset(X, -3), Part.motor(X, 3, 40000));
+        mill.place(root.offset(X, -3), Part.motor(X, 3, 40000));
         return mill;
     }
 
@@ -185,6 +189,7 @@ public final class SchedulerRegression {
             benchmark(start);
             return;
         }
+        MachineRegression.run();
         boundaries(start);
         replay(start);
         TachometerRegression.run();

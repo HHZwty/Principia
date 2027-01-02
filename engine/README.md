@@ -7,9 +7,16 @@
 | `mechanics` | foundation + mechanics，运行轧线、交接和存档回归 |
 | `optics` | foundation + optics，运行光路、探测器和能量回归 |
 | `test` | 分别运行两组独立回归，再用合并库和精密工程库运行调度与测速联调 |
+| `core-check` | 只编译新 API、运行时与联调测试，搭配 `build/` 中原有机械、光学、精密工程 Jar 验证；不覆盖旧库 |
 | `all` | 另跑机械回放和基准，并在终端打印联合调度基准 |
 
 [离线构建入口](Build.java) 每次使用新的输出目录。完整构建生成 `principia-foundation.jar`、`principia-mechanics.jar`、`principia-optics.jar`，并保留旧入口 `principia-core.jar` 作为合并库。[精密工程](../integrations/precision/) 另行生成 `principia-precision.jar`，需配合机械、光学和底座使用。单科任务只更新对应库和底座。使用时选合并库或底座加学科库，避免重复类。它们都不能直接放入游戏 mods 目录。
+
+## 只更新 Core
+
+先用基线版本运行 `./build.ps1 build`，保留 `build/` 下的独立 Jar。切换到待验证的 Core 后先运行 `./build.ps1 core-check`，再运行 `./build.ps1 test` 做全量回归。Bash 同名任务可用。先全量构建会覆盖基线，失去跨版本对照。`core-check` 只覆盖联调实际使用的二进制接口，不代表任意版本可混装，也不改变 NeoForge 的同版本依赖。
+
+[整机运行时](SCHEDULER.md#machine-runtime) 位于 `engine/runtime`；`industry.core` 是机械引擎的历史包名，不能在其中实现公共调度。更新调度策略不需要给求解器添加生命周期回调。
 
 ## 合并旧分支
 

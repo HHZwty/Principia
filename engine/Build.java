@@ -36,12 +36,28 @@ public class Build {
 
     public static void main(String[] args) throws Exception {
         String task = args.length == 0 ? "test" : args[0];
-        if (!List.of("build", "test", "replay", "bench", "all", "mechanics", "optics").contains(task))
+        if (!List.of("build", "test", "replay", "bench", "all", "mechanics", "optics", "core-check").contains(task))
             throw new IllegalArgumentException("Unknown build task: " + task);
         boolean single = MODULES.contains(task);
         Path temp = Files.createTempDirectory(Files.createDirectories(Path.of("build")), "engine-");
         try {
             Path base = Files.createDirectory(temp.resolve("api"));
+            if (task.equals("core-check")) {
+                // Exercise replacement Core with the previously built binary consumers, not the merged jar.
+                compile("engine/api/src/main/java", base, base.toString());
+                Path runtime = temp.resolve("runtime");
+                compile("engine/runtime/src/main/java", runtime, base.toString());
+                String cp = base + SEP + runtime;
+                for (String name : List.of("mechanics", "optics", "precision")) {
+                    Path jar = Path.of("build/principia-" + name + ".jar");
+                    if (!Files.isRegularFile(jar)) throw new IOException("Build baseline jars first: " + jar);
+                    cp += SEP + jar;
+                }
+                Path tests = temp.resolve("integration-tests");
+                compile("tests/integration/src/test/java", tests, cp);
+                run(cp + SEP + tests, "industry.integration.SchedulerRegression");
+                return;
+            }
             var bundle = new ArrayList<>(List.of("--create", "--file", "build/principia-core.jar"));
             for (String module : MODULES) {
                 boolean foundation = module.equals("api") || module.equals("runtime");
