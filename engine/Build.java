@@ -26,9 +26,11 @@ public class Build {
         tool("javac", args);
     }
 
-    private static void run(String cp, String entry) throws Exception {
+    private static void run(String cp, String entry, String... args) throws Exception {
         String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
-        int status = new ProcessBuilder(java, "-Xms256m", "-Xmx1g", "-cp", cp, entry).inheritIO().start().waitFor();
+        var command = new ArrayList<>(List.of(java, "-Xms256m", "-Xmx1g", "-cp", cp, entry));
+        command.addAll(List.of(args));
+        int status = new ProcessBuilder(command).inheritIO().start().waitFor();
         if (status != 0) throw new IllegalStateException(entry + " failed: " + status);
     }
 
@@ -65,6 +67,14 @@ public class Build {
                 } else if (check) run(cp, "industry.optics.OpticalRegression");
             }
             if (!single) tool("jar", bundle);
+            if (task.equals("test") || task.equals("bench") || task.equals("all")) {
+                Path tests = temp.resolve("integration-tests");
+                String cp = "build/principia-core.jar";
+                compile("engine/integration/src/test/java", tests, cp);
+                String entry = "industry.integration.SchedulerRegression";
+                if (!task.equals("bench")) run(cp + SEP + tests, entry);
+                if (!task.equals("test")) run(cp + SEP + tests, entry, "bench");
+            }
         } finally {
             try (var paths = Files.walk(temp)) {
                 for (Path p : paths.sorted(Comparator.reverseOrder()).toList()) Files.delete(p);
