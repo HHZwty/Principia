@@ -14,6 +14,8 @@
 
 [开发路线](PLAN.md) · [M0 实验报告](docs/m0/REPORT.md) · [性能原始数据](docs/m0/baseline.csv)
 
+[协作规范与提交示例](CONTRIBUTING.md) · [PR 模板](.github/pull_request_template.md)
+
 ## 仓库结构
 
 | 路径 | 内容 |
