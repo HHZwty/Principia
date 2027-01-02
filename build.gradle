@@ -1,0 +1,46 @@
+plugins { id 'base' }
+
+// The top-level build/ also holds offline releases and local test worlds.
+layout.buildDirectory = layout.projectDirectory.dir('build/gradle-root')
+
+def engines = ['api', 'runtime', 'mechanics', 'optics'].collect { project(":engine:$it") }
+def integration = project(':tests:integration')
+configure(engines + [integration]) {
+    apply plugin: 'java-library'
+    group = 'principia'
+    base.archivesName = "principia-${project.name}"
+    tasks.withType(JavaCompile).configureEach {
+        options.release = 17
+        options.encoding = 'UTF-8'
+        options.compilerArgs += ['-proc:none', '-Xlint:all', '-Werror']
+    }
+    // The regression entry points are standalone Java programs, without a JUnit dependency.
+    tasks.named('test') { enabled = false }
+}
+configure(engines.drop(1)) {
+    dependencies { api project(':engine:api') }
+}
+configure(integration) {
+    dependencies {
+        engines.each { engine -> testImplementation engine }
+    }
+}
+def checks = [
+    ':engine:mechanics': 'industry.core.Regression',
+    ':engine:optics': 'industry.optics.OpticalRegression',
+    ':tests:integration': 'industry.integration.SchedulerRegression'
+]
+checks.each { path, entry ->
+    def target = project(path)
+    def regression = target.tasks.register('regression', JavaExec) {
+        dependsOn target.tasks.named('testClasses')
+        mainClass = entry
+        classpath = target.sourceSets.test.runtimeClasspath
+        workingDir = rootDir
+        maxHeapSize = '1g'
+        doFirst { rootProject.layout.buildDirectory.get().asFile.mkdirs() }
+    }
+    target.tasks.named('check') { dependsOn regression }
+    target.tasks.named('test') { dependsOn regression }
+    tasks.named('check') { dependsOn regression }
+}

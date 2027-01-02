@@ -5,6 +5,10 @@
 *.iml
 .gradle/
 
-/minecraft/build/
-/minecraft/run/
-/minecraft/runs/
+/mods/build/
+/mods/run/
+/mods/runs/
+/engine/*/build/
+/tests/*/build/
+/engine/build/
+/tests/build/

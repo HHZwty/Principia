@@ -1,0 +1,4 @@
+rootProject.name = 'principia'
+include 'engine:api', 'engine:runtime', 'engine:mechanics', 'engine:optics', 'tests:integration'
+// Keep the engine build independent of the Minecraft toolchain and repositories.
+if (providers.gradleProperty('game').isPresent()) include 'mods'

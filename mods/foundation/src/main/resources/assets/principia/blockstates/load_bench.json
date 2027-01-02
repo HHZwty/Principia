@@ -1,0 +1,40 @@
+{
+  "variants": {
+    "axis=x,power_setting=0": {
+      "model": "principia:block/load_bench",
+      "x": 90,
+      "y": 90
+    },
+    "axis=x,power_setting=1": {
+      "model": "principia:block/load_bench_low",
+      "x": 90,
+      "y": 90
+    },
+    "axis=x,power_setting=2": {
+      "model": "principia:block/load_bench_boost",
+      "x": 90,
+      "y": 90
+    },
+    "axis=y,power_setting=0": {
+      "model": "principia:block/load_bench"
+    },
+    "axis=y,power_setting=1": {
+      "model": "principia:block/load_bench_low"
+    },
+    "axis=y,power_setting=2": {
+      "model": "principia:block/load_bench_boost"
+    },
+    "axis=z,power_setting=0": {
+      "model": "principia:block/load_bench",
+      "x": 90
+    },
+    "axis=z,power_setting=1": {
+      "model": "principia:block/load_bench_low",
+      "x": 90
+    },
+    "axis=z,power_setting=2": {
+      "model": "principia:block/load_bench_boost",
+      "x": 90
+    }
+  }
+}

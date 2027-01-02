@@ -34,7 +34,7 @@
 
 ## 如何复核
 
-在隔离世界中运行 [MillTest.mill](../../minecraft/src/gametest/java/checks/MillTest.java)。如需重复试验，可在独立测试模组的临时副本中取消原有方法的 `@GameTest` 注解，添加 24 个名字不同、沿用 `mill` 注解参数的包装方法，每个方法只调用一次 `mill(h)`，让 GameTest 分配各自的空间。保留正式测试源码中的其他场景，正常回归时恢复原有 8 项注册。
+在隔离世界中运行 [MillTest.mill](../../tests/gametest/java/checks/MillTest.java)。如需重复试验，可在独立测试模组的临时副本中取消原有方法的 `@GameTest` 注解，添加 24 个名字不同、沿用 `mill` 注解参数的包装方法，每个方法只调用一次 `mill(h)`，让 GameTest 分配各自的空间。保留正式测试源码中的其他场景，正常回归时恢复原有 8 项注册。
 
 核对旧版时，在 1082、1094 和 1100 刻分别打印首格附近钢坯的实体 ID、年龄、坐标和堆叠数量。注意 `99e6e1f` 本身会扣除先前已有的物品，因此要另行记录 `drops(level,roll.north(2),"hot_billet")`，不能只看最终的通过标志。
 

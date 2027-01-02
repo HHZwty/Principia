@@ -1,0 +1,26 @@
+plugins {
+    id 'java'
+    id 'net.neoforged.moddev' version '2.0.147'
+}
+group = 'principia'
+def descriptor = file('foundation/src/main/resources/META-INF/neoforge.mods.toml').getText('UTF-8')
+def modVersion = (descriptor =~ /(?m)^version="([^"]+)"/)[0][1]
+version = "${modVersion}+mc1.21.1"
+base.archivesName = 'principia'
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+sourceSets.main.resources.srcDir 'foundation/src/main/resources'
+['foundation', 'mechanics', 'optics'].each { name ->
+    sourceSets.main.java.srcDir "$name/src/main/java"
+}
+['api', 'runtime', 'mechanics', 'optics'].each { name ->
+    sourceSets.main.java.srcDir "../engine/$name/src/main/java"
+}
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+neoForge {
+    version = '21.1.252'
+    runs {
+        client { client() }
+        server { server(); programArgument '--nogui' }
+    }
+    mods { principia { sourceSet sourceSets.main } }
+}

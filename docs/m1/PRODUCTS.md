@@ -1,6 +1,6 @@
 # M1 首轮 · 一对轧辊，多种产品
 
-运行 `./build.ps1 test`，查看 [ProductChecks](../../src/test/java/industry/core/ProductChecks.java)。同一对半径 490 mm 的光辊，中心距 1 m，最大几何开口 20 mm。压下机构以工作辊隙参数表示。空工位调用 `w.setGapM(lane, 0.0095)` 设为 9.5 mm，读取 `w.gapM(lane)` 确认。最小可调值 1 µm，带料和堵料时禁止修改。尚未实现游戏内操作界面。
+运行 `./build.ps1 test`，查看 [ProductChecks](../../engine/mechanics/src/test/java/industry/core/ProductChecks.java)。同一对半径 490 mm 的光辊，中心距 1 m，最大几何开口 20 mm。压下机构以工作辊隙参数表示。空工位调用 `w.setGapM(lane, 0.0095)` 设为 9.5 mm，读取 `w.gapM(lane)` 确认。最小可调值 1 µm，带料和堵料时禁止修改。尚未实现游戏内操作界面。
 
 | 工序 | 输入 | 工作辊隙 | 领取 |
 | --- | --- | ---: | --- |
