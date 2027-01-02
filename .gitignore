@@ -10,5 +10,7 @@
 /mods/runs/
 /engine/*/build/
 /tests/*/build/
+/integrations/*/build/
+/integrations/build/
 /engine/build/
 /tests/build/

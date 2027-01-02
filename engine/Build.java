@@ -68,10 +68,16 @@ public class Build {
             }
             tool("jar", List.of("--create", "--file", "build/principia-foundation.jar",
                     "-C", base.toString(), ".", "-C", temp.resolve("runtime").toString(), "."));
-            if (!single) tool("jar", bundle);
+            if (!single) {
+                tool("jar", bundle);
+                Path precision = temp.resolve("precision");
+                compile("integrations/precision/src/main/java", precision, "build/principia-core.jar");
+                tool("jar", List.of("--create", "--file", "build/principia-precision.jar",
+                        "-C", precision.toString(), "."));
+            }
             if (task.equals("test") || task.equals("bench") || task.equals("all")) {
                 Path tests = temp.resolve("integration-tests");
-                String cp = "build/principia-core.jar";
+                String cp = "build/principia-core.jar" + SEP + "build/principia-precision.jar";
                 compile("tests/integration/src/test/java", tests, cp);
                 String entry = "industry.integration.SchedulerRegression";
                 if (!task.equals("bench")) run(cp + SEP + tests, entry);

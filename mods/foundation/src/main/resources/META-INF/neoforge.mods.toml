@@ -4,9 +4,9 @@ license="All Rights Reserved"
 
 [[mods]]
 modId="principia"
-version="0.1.0-alpha.22.1"
+version="0.1.0-alpha.23"
 displayName="PRINCIPIA · 工业原理"
-description='''Creative rolling mill prototype. Build shafts and gears, inspect torque, roll steel.'''
+description='''Shared simulation runtime, workshop, inspection wrench and goggles.'''
 
 [[dependencies.principia]]
 modId="neoforge"

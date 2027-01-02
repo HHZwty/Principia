@@ -1,0 +1,30 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="All Rights Reserved"
+
+[[mods]]
+modId="principia_optics"
+version="0.1.0-alpha.23"
+displayName="PRINCIPIA · 光学工程"
+description='''光学工程'''
+
+[[dependencies.principia_optics]]
+modId="neoforge"
+type="required"
+versionRange="[21.1.228,21.2)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.principia_optics]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1]"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.principia_optics]]
+modId="principia"
+type="required"
+versionRange="[0.1.0-alpha.23]"
+ordering="AFTER"
+side="BOTH"

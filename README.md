@@ -4,7 +4,7 @@
 
 **M2 试玩 · Minecraft 1.21.1 + NeoForge 21.1.228**：[手持仪表、区块联锁、双人退料、工件识别、连轧与构建说明](mods/README.md)。放入 `mods` 的是 `principia-0.1.0-alpha.22.1+mc1.21.1.jar`，不是 `principia-core.jar`。参见[更新日志](CHANGELOG.md)和 [M2 验收记录](docs/m2/ACCEPTANCE.md)。
 
-[引擎拆分与迁移说明](engine/README.md) · Foundation 提供坐标、端口与时间协议，机械和光学分别编译。下方命令只生成 Java 库，游戏端仍使用一个 NeoForge 模组。
+[引擎拆分与迁移说明](engine/README.md) · Foundation 提供坐标、端口与时间协议，机械和光学分别编译。下方命令只生成 Java 库，游戏端开发版已拆分为三个 NeoForge 包，见 [M2.8 安装与验收](mods/PACKAGING.md)。
 
 [M1 验收与接口迁移](docs/m1/REPORT.md) · [存档与恢复示例](engine/mechanics/src/test/java/industry/core/SaveChecks.java)
 
@@ -14,13 +14,15 @@
 
 [开发路线](PLAN.md) · [M0 实验报告](docs/m0/REPORT.md) · [性能原始数据](docs/m0/baseline.csv)
 
+[协作规范与提交示例](CONTRIBUTING.md) · [PR 模板](.github/pull_request_template.md)
+
 ## 仓库结构
 
 | 路径 | 内容 |
 | --- | --- |
 | [engine/api](engine/api/) · [engine/runtime](engine/runtime/) | 共享坐标、端口和时钟协议，调度和状态提交 |
 | [engine/mechanics](engine/mechanics/) · [engine/optics](engine/optics/) | 两套纯 Java 求解器，互不依赖 |
-| [mods/foundation](mods/foundation/) · [mods/mechanics](mods/mechanics/) · [mods/optics](mods/optics/) | NeoForge 公共入口、机械与光学适配，目前一起编译和安装 |
+| [mods/foundation](mods/foundation/) · [mods/mechanics](mods/mechanics/) · [mods/optics](mods/optics/) | NeoForge 公共入口、机械与光学适配，底座必装，两个学科各自编译、按需安装 |
 | [integrations](integrations/) | 跨学科设备与依赖约定 |
 | [tests/integration](tests/integration/) · [tests/gametest](tests/gametest/) | 纯 Java 联合回放和独立游戏测试模组 |
 | [docs](docs/) | 验收记录与设计资料 |
@@ -29,7 +31,7 @@
 
 从仓库根目录运行 `./gradlew build` 验证引擎，无需游戏环境。单科可用 `./gradlew :engine:optics:check` 或 `./gradlew :engine:mechanics:check`。首次运行需要下载 Gradle 9.2.1。联合回归入口为 `./gradlew :tests:integration:check`。Windows PowerShell 可将 `./gradlew` 换为 `./gradlew.bat`。现有离线脚本仍可单独使用。
 
-旧分支迁移时，原 `minecraft/src/main/java/principia` 下的 Optical 系列放入 `mods/optics`，轧机和传动放入 `mods/mechanics`。注册入口、观察和护目镜等共用代码及资源放入 `mods/foundation`。各目录保留原来的 Java 包和游戏 ID。完整构建用 `./mods/build-local.ps1` 或 `./gradlew -Pgame :mods:build`。
+旧分支迁移时，原 `minecraft/src/main/java/principia` 下的 Optical 系列放入 `mods/optics`，轧机和传动放入 `mods/mechanics`。注册入口、观察和护目镜等共用代码及资源放入 `mods/foundation`。机械与光学适配器移入各自的子包，原有 `principia:*` 游戏 ID 不变。三包构建用 `./gradlew -Pgame :mods:build`，离线对照合包用 `./mods/build-local.ps1`。
 
 ## 本地运行独立内核
 

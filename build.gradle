@@ -4,8 +4,9 @@ plugins { id 'base' }
 layout.buildDirectory = layout.projectDirectory.dir('build/gradle-root')
 
 def engines = ['api', 'runtime', 'mechanics', 'optics'].collect { project(":engine:$it") }
+def precision = project(':integrations:precision')
 def integration = project(':tests:integration')
-configure(engines + [integration]) {
+configure(engines + [precision, integration]) {
     apply plugin: 'java-library'
     group = 'principia'
     base.archivesName = "principia-${project.name}"
@@ -20,9 +21,14 @@ configure(engines + [integration]) {
 configure(engines.drop(1)) {
     dependencies { api project(':engine:api') }
 }
+configure(precision) {
+    dependencies {
+        engines.each { engine -> api engine }
+    }
+}
 configure(integration) {
     dependencies {
-        engines.each { engine -> testImplementation engine }
+        testImplementation precision
     }
 }
 def checks = [

@@ -6,10 +6,10 @@
 | --- | --- |
 | `mechanics` | foundation + mechanics，运行轧线、交接和存档回归 |
 | `optics` | foundation + optics，运行光路、探测器和能量回归 |
-| `test` | 分别运行两组独立回归，再用合并库运行调度器联调 |
+| `test` | 分别运行两组独立回归，再用合并库和精密工程库运行调度与测速联调 |
 | `all` | 另跑机械回放和基准，并在终端打印联合调度基准 |
 
-[离线构建入口](Build.java) 每次使用新的输出目录。完整构建生成 `principia-foundation.jar`、`principia-mechanics.jar`、`principia-optics.jar`，并保留旧入口 `principia-core.jar` 作为合并库。单科任务只更新对应库和底座。使用时选合并库或底座加学科库，避免重复类。它们都不能直接放入游戏 mods 目录。
+[离线构建入口](Build.java) 每次使用新的输出目录。完整构建生成 `principia-foundation.jar`、`principia-mechanics.jar`、`principia-optics.jar`，并保留旧入口 `principia-core.jar` 作为合并库。[精密工程](../integrations/precision/) 另行生成 `principia-precision.jar`，需配合机械、光学和底座使用。单科任务只更新对应库和底座。使用时选合并库或底座加学科库，避免重复类。它们都不能直接放入游戏 mods 目录。
 
 ## 合并旧分支
 
@@ -19,7 +19,7 @@
 - 原 `src/main/java/industry/optics` 移至 [optics](optics/src/main/java/industry/optics)，原机械类位于 [mechanics](mechanics/src/main/java/industry/core)，机械包名仍为 `industry.core`。测试和机械存档样本跟随所属模块。
 - `Axis`、`Pos`、`Port`、`IndustrialModule`、`Connection` 改从 `industry.foundation` 导入。旧的 Java 调用方需要更新导入并重新编译。原有游戏注册 ID 和快照格式不变。
 - 两科都实现 [Simulation](api/src/main/java/industry/foundation/Simulation.java)。本地第 n 刻用 `advance(new SimulationStep(n))` 推进区间 [n, n+1)，每刻 0.05 秒，一格一米。重复或跳过区间会在执行前报错。暂停区域保留自己的刻号。原有 tick 和游戏安全联锁入口继续可用。
-- 游戏适配仍由 mods 工程统一编译，服务端世界采样和区块加载策略保留在游戏侧。[跨学科同步提交](SCHEDULER.md) 已可在独立引擎中使用。光学测速和可选安装见 [Plan](../PLAN.md#engine)。
+- 游戏适配由 mods 工程的三个独立源码集分别编译，服务端世界采样和区块加载策略保留在游戏侧。[跨学科同步提交](SCHEDULER.md) 已可在独立引擎中使用。光学测速和可选安装见 [Plan](../PLAN.md#engine)。
 
 ## 首轮验证
 
