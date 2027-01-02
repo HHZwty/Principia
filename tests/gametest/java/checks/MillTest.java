@@ -29,12 +29,17 @@ public final class MillTest {
         // Installed server libraries skip NeoForge dev-only annotation discovery.
         if (net.neoforged.fml.loading.FMLLoader.isProduction() && Boolean.getBoolean("neoforge.gameTestServer")) {
             String profile = System.getProperty("principia.test.profile", "all");
+            String restart = System.getProperty("principia.test.restart", "");
+            if (!java.util.Set.of("", "write", "read").contains(restart)) {
+                throw new IllegalArgumentException("Unknown restart pass: " + restart);
+            }
             if (profile.equals("all")) {
                 net.minecraft.gametest.framework.GameTestRegistry.register(MillTest.class);
             } else {
                 var samples = switch (profile) {
                     case "foundation" -> java.util.List.of("foundationTools");
-                    case "mechanics" -> java.util.List.of("foundationTools", "firstPlate");
+                    case "mechanics" -> restart.isEmpty() ? java.util.List.of("foundationTools", "firstPlate")
+                            : java.util.List.of("foundationTools", "firstPlate", "multiStandStrip");
                     case "optics" -> java.util.List.of("foundationTools", "opticalTelemetry");
                     default -> throw new IllegalArgumentException("Unknown installation: " + profile);
                 };
@@ -121,6 +126,22 @@ public final class MillTest {
         var player = h.makeMockServerPlayerInLevel();
         player.setGameMode(GameType.CREATIVE);
         equip(h, player);
+        String pass = System.getProperty("principia.test.restart", "");
+        if (!pass.isEmpty()) {
+            var level = h.getLevel();
+            // Outside the template: GameTest clears its own structure between runs.
+            var store = new BlockPos(-32408, 128, -32408);
+            level.getChunkAt(store);
+            if (pass.equals("write")) {
+                h.assertTrue(level.isEmptyBlock(store), "Goggles fixture occupied");
+                level.setBlockAndUpdate(store, Blocks.CHEST.defaultBlockState());
+                var box = (net.minecraft.world.level.block.entity.ChestBlockEntity) level.getBlockEntity(store);
+                box.setItem(0, player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.HEAD).copy());
+            }
+            h.assertTrue(level.getBlockEntity(store) instanceof net.minecraft.world.level.block.entity.ChestBlockEntity box
+                    && ItemStack.matches(fullGoggles(), box.getItem(0)), "Goggles sockets changed: " + pass);
+            System.out.println("PRINCIPIA RESTART: five goggles sockets " + pass);
+        }
         h.succeed();
     }
 
@@ -265,6 +286,31 @@ public final class MillTest {
             h.assertTrue(observe(h,level,source,0,128).isEmpty() && observe(h,level,source,0,15).isEmpty(),
                     "Optical data leaked to mechanical instruments");
             level.removeBlock(source,false);
+            String pass = System.getProperty("principia.test.restart", "");
+            if (pass.isEmpty()) h.succeed();
+            else opticalRestart(h, level, pass);
+        });
+    }
+
+    private static void opticalRestart(GameTestHelper h, ServerLevel level, String pass) {
+        var emitter = new BlockPos(-32440, 128, -32440);
+        var sensor = emitter.north(2);
+        var chunk = new ChunkPos(emitter);
+        level.setChunkForced(chunk.x, chunk.z, true);
+        level.getChunkAt(emitter);
+        boolean write = pass.equals("write");
+        if (write) {
+            h.assertTrue(level.isEmptyBlock(emitter) && level.isEmptyBlock(sensor), "Optical fixture occupied");
+            level.setBlockAndUpdate(emitter, net.minecraft.world.level.block.Block.byItem(item("optical_source")).defaultBlockState());
+            level.setBlockAndUpdate(sensor, net.minecraft.world.level.block.Block.byItem(item("optical_sensor")).defaultBlockState());
+        }
+        // Read earlier than we wrote: a freshly reconstructed optical clock must not pass.
+        h.runAtTickTime(write ? 44 : 16, () -> {
+            String packet = observe(h, level, sensor, 0, 16);
+            var sample = java.util.regex.Pattern.compile("信号 100[.]00 W @ 第 ([0-9]+) 刻").matcher(packet);
+            h.assertTrue(sample.find() && Long.parseLong(sample.group(1)) >= 32, "Optical sample not restored: " + packet);
+            System.out.println("PRINCIPIA RESTART: " + sample.group() + " " + pass);
+            level.setChunkForced(chunk.x, chunk.z, false);
             h.succeed();
         });
     }
