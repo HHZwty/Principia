@@ -265,7 +265,8 @@ record Observation(ResourceLocation dimension, BlockPos target, int mask, List<R
             case PROCESSOR -> rows.add(new Row(OPTICAL.color,fmt("剂量 %.1f / %.1f J · %s",
                     r.storedJ(),part.capability().requiredDoseJ(),r.ready()?"能力就绪":"剂量累积中"),"",2));
             case SENSOR -> rows.add(new Row(OPTICAL.color,r.sample()
-                    .map(sample -> fmt("信号 %.2f W @ 第 %d 刻",sample.measured().total(),sample.tick()))
+                    .map(sample -> fmt("信号 %.2f W · %s", sample.measured().total(),
+                            OpticalAssemblyText.sampleAgeText(world.ticks() - sample.tick())))
                     .orElse("等待下一次采样"),"",2));
             default -> { }
         }

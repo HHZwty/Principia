@@ -27,7 +27,7 @@ record OpticalPanel(int containerId, BlockPos anchor, int fullState, int segment
                     List<LinkRow> boundaries, boolean editable) implements CustomPacketPayload {
     record Row(BlockPos pos, int kind, int state, double level, double incident,
                double outgoing, double absorbed, double storedJ, boolean ready,
-               boolean hasSample, long sampleTick, double samplePower, double spotRadius,
+               boolean hasSample, long sampleAgeTicks, double samplePower, double spotRadius,
                double coefficient, int face, int turn, double heatCapacity, int samplePeriod,
                Spectrum emission, Spectrum response, String capability,
                double capPower, double capDose, boolean editable) {}
@@ -129,7 +129,7 @@ record OpticalPanel(int containerId, BlockPos anchor, int fullState, int segment
         buf.writeBoolean(row.ready);
         buf.writeBoolean(row.hasSample);
         if (row.hasSample) {
-            buf.writeLong(row.sampleTick);
+            buf.writeLong(row.sampleAgeTicks);
             buf.writeDouble(row.samplePower);
         }
         buf.writeDouble(row.spotRadius);
@@ -157,7 +157,7 @@ record OpticalPanel(int containerId, BlockPos anchor, int fullState, int segment
         double stored = buf.readDouble();
         boolean ready = buf.readBoolean();
         boolean hasSample = buf.readBoolean();
-        long sampleTick = hasSample ? buf.readLong() : 0;
+        long sampleAgeTicks = hasSample ? buf.readLong() : 0;
         double samplePower = hasSample ? buf.readDouble() : 0;
         double spot = buf.readDouble();
         double coefficient = buf.readDouble();
@@ -172,7 +172,7 @@ record OpticalPanel(int containerId, BlockPos anchor, int fullState, int segment
         double capDose = buf.readDouble();
         boolean editable = buf.readBoolean();
         return new Row(pos, kind, status, level, incident, outgoing, absorbedHere,
-                stored, ready, hasSample, sampleTick, samplePower, spot, coefficient,
+                stored, ready, hasSample, sampleAgeTicks, samplePower, spot, coefficient,
                 face, turn, heatCapacity, period, emission, response,
                 capability, capPower, capDose, editable);
     }
@@ -229,10 +229,10 @@ record OpticalPanel(int containerId, BlockPos anchor, int fullState, int segment
     }
 
     static void register(RegisterPayloadHandlersEvent event) {
-        event.registrar("2").playToClient(TYPE, CODEC, (panel, ctx) -> latest = panel);
+        event.registrar("3").playToClient(TYPE, CODEC, (panel, ctx) -> latest = panel);
     }
 
-    private static Row rowOf(OpticalWorld.Member member, boolean editable) {
+    private static Row rowOf(OpticalWorld.Member member, boolean editable, long nowTicks) {
         OpticalPart part = member.part();
         OpticalWorld.Reading reading = member.reading();
         String capability = part.capability() == null ? "" : part.capability().name();
@@ -243,7 +243,7 @@ record OpticalPanel(int containerId, BlockPos anchor, int fullState, int segment
                 reading.state().ordinal(), member.sourceLevel(),
                 reading.incident().total(), reading.outgoing().total(),
                 reading.absorbed().total(), reading.storedJ(), reading.ready(),
-                sample.isPresent(), sample.map(OpticalWorld.SensorSample::tick).orElse(0L),
+                sample.isPresent(), sample.map(value -> Math.max(0, nowTicks - value.tick())).orElse(0L),
                 sample.map(value -> value.measured().total()).orElse(0.0),
                 reading.spotRadiusM(), part.coefficient(),
                 part.face() == null ? -1 : part.face().ordinal(),
@@ -258,7 +258,7 @@ record OpticalPanel(int containerId, BlockPos anchor, int fullState, int segment
                            java.util.function.Predicate<BlockPos> rowEditable) {
         List<Row> rows = new ArrayList<>();
         for (OpticalWorld.Member member : full.members()) {
-            rows.add(rowOf(member, rowEditable.test(OpticalData.block(member.pos()))));
+            rows.add(rowOf(member, rowEditable.test(OpticalData.block(member.pos())), world.ticks()));
         }
         List<BlockPos> segmentMembers = new ArrayList<>();
         for (OpticalWorld.Member member : segment.members()) segmentMembers.add(OpticalData.block(member.pos()));

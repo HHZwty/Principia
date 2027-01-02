@@ -577,7 +577,8 @@ public final class OpticalScreen extends AbstractContainerScreen<OpticalMenu> {
                 case PROCESSOR -> lines.add(String.format(Locale.ROOT, "剂量 %.1f / %.1f J · %s",
                         row.storedJ(), row.capDose(), row.ready() ? "就绪" : "累积中"));
                 case SENSOR -> lines.add(row.hasSample()
-                        ? String.format(Locale.ROOT, "信号 %.2f W @ 第 %d 刻", row.samplePower(), row.sampleTick())
+                        ? String.format(Locale.ROOT, "信号 %.2f W · %s", row.samplePower(),
+                        OpticalAssemblyText.sampleAgeText(row.sampleAgeTicks()))
                         : "等待下一次采样");
                 default -> { }
             }

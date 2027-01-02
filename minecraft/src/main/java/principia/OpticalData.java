@@ -220,8 +220,8 @@ final class OpticalData extends SavedData {
             case FILTER -> MillTool.say(player, "透射 %s", reading.outgoing().total() + " W");
             case LENS -> MillTool.say(player, "焦距 %.2f m", part.coefficient());
             case SENSOR -> reading.sample().ifPresentOrElse(
-                    sample -> MillTool.say(player, "信号 %.2f W · 采样于第 %d 刻",
-                            sample.measured().total(), sample.tick()),
+                    sample -> MillTool.say(player, "信号 %.2f W · %s", sample.measured().total(),
+                            OpticalAssemblyText.sampleAgeText(world.ticks() - sample.tick())),
                     () -> MillTool.say(player, "等待下一次采样"));
             case ABSORBER -> MillTool.say(player, "储热 %.1f J · %.2f °C", reading.storedJ(), world.temperatureC(pos));
             case PROCESSOR -> MillTool.say(player, "剂量 %.1f / %.1f J · %s", reading.storedJ(),

@@ -103,6 +103,33 @@ final class OpticalAssemblyText {
         return modifierName(source);
     }
 
+    /**
+     * 传感器内部仍保存绝对 tick 用于调度/存档；界面只显示相对采样时间，
+     * 避免长期运行的机器显示越来越大的“第 N 刻”。
+     */
+    static String sampleAgeText(long ageTicks) {
+        if (ageTicks <= 0) return "刚刚采样";
+        double seconds = ageTicks / 20.0;
+        if (seconds < 10) return String.format(Locale.ROOT, "采样于 %.1f 秒前", seconds);
+        long wholeSeconds = (long) seconds;
+        if (wholeSeconds < 60) return "采样于 " + wholeSeconds + " 秒前";
+        long minutes = wholeSeconds / 60;
+        long restSeconds = wholeSeconds % 60;
+        if (minutes < 60) {
+            return restSeconds == 0
+                    ? "采样于 " + minutes + " 分钟前"
+                    : "采样于 " + minutes + " 分 " + restSeconds + " 秒前";
+        }
+        long hours = minutes / 60;
+        long restMinutes = minutes % 60;
+        if (hours < 24) {
+            return restMinutes == 0
+                    ? "采样于 " + hours + " 小时前"
+                    : "采样于 " + hours + " 小时 " + restMinutes + " 分前";
+        }
+        return "采样于 " + (hours / 24) + " 天前";
+    }
+
     static String bands(Spectrum spectrum) {
         String[] names = {"UV", "可见", "近红外", "中红外"};
         StringBuilder builder = new StringBuilder();
