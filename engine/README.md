@@ -19,7 +19,7 @@
 - 原 `src/main/java/industry/optics` 移至 [optics](optics/src/main/java/industry/optics)，原机械类位于 [mechanics](mechanics/src/main/java/industry/core)，机械包名仍为 `industry.core`。测试和机械存档样本跟随所属模块。
 - `Axis`、`Pos`、`Port`、`IndustrialModule`、`Connection` 改从 `industry.foundation` 导入。旧的 Java 调用方需要更新导入并重新编译。原有游戏注册 ID 和快照格式不变。
 - 两科都实现 [Simulation](api/src/main/java/industry/foundation/Simulation.java)。本地第 n 刻用 `advance(new SimulationStep(n))` 推进区间 [n, n+1)，每刻 0.05 秒，一格一米。重复或跳过区间会在执行前报错。暂停区域保留自己的刻号。原有 tick 和游戏安全联锁入口继续可用。
-- 游戏适配仍由 mods 工程统一编译，服务端世界采样和区块加载策略保留在游戏侧。[跨学科同步提交](SCHEDULER.md) 已可在独立引擎中使用。光学测速和可选安装见 [Plan](../PLAN.md#engine)。
+- 游戏适配由 mods 工程的三个独立源码集分别编译，服务端世界采样和区块加载策略保留在游戏侧。[跨学科同步提交](SCHEDULER.md) 已可在独立引擎中使用。光学测速和可选安装见 [Plan](../PLAN.md#engine)。
 
 ## 首轮验证
 
