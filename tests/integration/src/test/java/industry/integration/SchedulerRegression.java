@@ -26,7 +26,7 @@ public final class SchedulerRegression {
         if (!ok) throw new AssertionError(reason);
     }
 
-    private static Checkpoint initial() throws IOException {
+    static Workshop mill() {
         Workshop mill = new Workshop();
         for (int y = 0; y < 2; y++) {
             Pos p = ROOT.offset(Y, y);
@@ -39,6 +39,11 @@ public final class SchedulerRegression {
             mill.place(p.offset(X, -2), Part.gear(X, 40));
         }
         mill.place(ROOT.offset(X, -3), Part.motor(X, 3, 40000));
+        return mill;
+    }
+
+    private static Checkpoint initial() throws IOException {
+        Workshop mill = mill();
         OpticalWorld optics = new OpticalWorld(16, new Pos(-4,-4,-4), new Pos(8,8,8));
         optics.place(SOURCE, OpticalPart.source(Facing.POS_X, Spectrum.of(0,100,0,0)));
         optics.place(SENSOR, OpticalPart.sensor(Facing.NEG_X, Spectrum.ZERO, 1));
@@ -182,6 +187,7 @@ public final class SchedulerRegression {
         }
         boundaries(start);
         replay(start);
+        TachometerRegression.run();
         System.out.println("PASS scheduler: isolated frames, rollback/retry, ownership, expiry, 100-step replay");
     }
 }
