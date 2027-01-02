@@ -11,6 +11,7 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 /** 服务端发给装配台玩家的状态与编译预览。 */
 record OpticalAssemblyPanel(int containerId, int blankIndex, int modifierIndex, int blankCount,
                             int modifierCount, String blankId, String modifierId,
+                            List<String> modifierIds,
                             int gridWidth, int gridHeight, List<Entry> placements,
                             List<SocketView> sockets, List<String> lines, String message, boolean valid)
         implements CustomPacketPayload {
@@ -23,6 +24,7 @@ record OpticalAssemblyPanel(int containerId, int blankIndex, int modifierIndex, 
     private static final Type<OpticalAssemblyPanel> TYPE = new Type<>(
             ResourceLocation.fromNamespaceAndPath(Principia.ID, "optical_assembly_panel"));
     private static final int MAX_ENTRIES = 256;
+    private static final int MAX_MODIFIER_IDS = 256;
     private static final int MAX_SOCKETS = 64;
     private static final int MAX_LINES = 96;
 
@@ -34,6 +36,8 @@ record OpticalAssemblyPanel(int containerId, int blankIndex, int modifierIndex, 
         buf.writeVarInt(panel.modifierCount);
         buf.writeUtf(panel.blankId, 128);
         buf.writeUtf(panel.modifierId, 128);
+        buf.writeVarInt(panel.modifierIds.size());
+        for (String id : panel.modifierIds) buf.writeUtf(id, 128);
         buf.writeVarInt(panel.gridWidth);
         buf.writeVarInt(panel.gridHeight);
         buf.writeVarInt(panel.placements.size());
@@ -64,6 +68,10 @@ record OpticalAssemblyPanel(int containerId, int blankIndex, int modifierIndex, 
         int modifierCount = buf.readVarInt();
         String blankId = buf.readUtf(128);
         String modifierId = buf.readUtf(128);
+        int idCount = buf.readVarInt();
+        if (idCount < 0 || idCount > MAX_MODIFIER_IDS) throw new IllegalArgumentException("assembly modifier ids");
+        List<String> modifierIds = new ArrayList<>(idCount);
+        for (int i = 0; i < idCount; i++) modifierIds.add(buf.readUtf(128));
         int width = buf.readVarInt();
         int height = buf.readVarInt();
         int entryCount = buf.readVarInt();
@@ -86,8 +94,8 @@ record OpticalAssemblyPanel(int containerId, int blankIndex, int modifierIndex, 
         String message = buf.readUtf(512);
         boolean valid = buf.readBoolean();
         return new OpticalAssemblyPanel(container, blankIndex, modifierIndex, blankCount, modifierCount,
-                blankId, modifierId, width, height, List.copyOf(entries), List.copyOf(sockets),
-                List.copyOf(lines), message, valid);
+                blankId, modifierId, List.copyOf(modifierIds), width, height, List.copyOf(entries),
+                List.copyOf(sockets), List.copyOf(lines), message, valid);
     });
 
     private static volatile OpticalAssemblyPanel latest;

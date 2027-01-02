@@ -34,6 +34,7 @@ final class OpticalAssemblyMenu extends AbstractContainerMenu {
     static final int PREV_BLANK = 0, NEXT_BLANK = 1, PREV_MODIFIER = 2, NEXT_MODIFIER = 3,
             ADD_SELECTED = 4, CLEAR = 5, COMPILE = 6;
     static final int GRID_BASE = 1000, GRID_STRIDE = 16, GRID_LIMIT = 256;
+    static final int SELECT_MODIFIER_BASE = 2000;
 
     private final BlockPos table;
     private final ServerLevel server;
@@ -256,9 +257,11 @@ final class OpticalAssemblyMenu extends AbstractContainerMenu {
         for (OpticalConstruction.PlacedModule module : construction.modules()) {
             entries.add(new OpticalAssemblyPanel.Entry(module.modifierId(), module.x(), module.y()));
         }
+        List<String> modifierIds = new ArrayList<>(Math.min(256, modifiers.size()));
+        for (int i = 0; i < modifiers.size() && i < 256; i++) modifierIds.add(modifiers.get(i).id());
         List<OpticalAssemblyPanel.SocketView> sockets = socketViews(blank, construction, compiled, selected);
         OpticalAssemblyPanel panel = new OpticalAssemblyPanel(containerId, blankIndex, modifierIndex,
-                blanks.size(), modifiers.size(), blank.id(), selected.id(),
+                blanks.size(), modifiers.size(), blank.id(), selected.id(), List.copyOf(modifierIds),
                 blank.gridWidth(), blank.gridHeight(), List.copyOf(entries), List.copyOf(sockets),
                 List.copyOf(lines), message, valid);
         if (inv.player instanceof ServerPlayer player) PacketDistributor.sendToPlayer(player, panel);
@@ -284,6 +287,11 @@ final class OpticalAssemblyMenu extends AbstractContainerMenu {
         } else if (id == PREV_MODIFIER || id == NEXT_MODIFIER) {
             modifierIndex = Math.floorMod(modifierIndex + (id == NEXT_MODIFIER ? 1 : -1), modifiers.size());
             message = "";
+            dirty = true;
+        } else if (id >= SELECT_MODIFIER_BASE && id < SELECT_MODIFIER_BASE + modifiers.size()) {
+            modifierIndex = id - SELECT_MODIFIER_BASE;
+            message = "";
+            dirty = true;
         } else if (id == ADD_SELECTED) {
             autoPlace();
         } else if (id == CLEAR) {
