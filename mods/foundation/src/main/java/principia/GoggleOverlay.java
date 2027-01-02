@@ -19,6 +19,9 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 
 @EventBusSubscriber(modid=Principia.ID,value=Dist.CLIENT)
 public final class GoggleOverlay {
+    @SubscribeEvent public static void screens(net.neoforged.neoforge.client.event.RegisterMenuScreensEvent event) {
+        event.register(Principia.GOGGLE_MENU.get(), GoggleScreen::new);
+    }
     private static final int FLOW=0xffbca6ff, BAD=0xffff7660, MOTION=0xff62ffde;
     private static Observation visible(Minecraft mc) {
         if (mc.player==null || mc.level==null || mc.screen!=null || mc.options.hideGui || !mc.options.getCameraType().isFirstPerson()
@@ -85,7 +88,7 @@ public final class GoggleOverlay {
         var origin=Vec3.atLowerCornerOf(o.target());
         pose.translate(origin.x-eye.x,origin.y-eye.y,origin.z-eye.z);
         if (o.rotation()!=null) {
-            boolean large=mc.level.getBlockState(o.target()).is(ComponentType.GEAR_60.block.get());
+            boolean large=mc.level.getBlockState(o.target()).getBlock() instanceof Observation.Target target && target.largeOverlay();
             arc(pose,lines,new Vec3(.5,.5,.5),o.rotation(),large ? .87 : .63,eye.subtract(origin));
         }
         var path=o.path();

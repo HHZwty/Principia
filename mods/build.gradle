@@ -3,24 +3,77 @@ plugins {
     id 'net.neoforged.moddev' version '2.0.147'
 }
 group = 'principia'
-def descriptor = file('foundation/src/main/resources/META-INF/neoforge.mods.toml').getText('UTF-8')
+def resourcesRoot = file('foundation/src/main/resources')
+def descriptor = new File(resourcesRoot, 'META-INF/neoforge.mods.toml').getText('UTF-8')
 def modVersion = (descriptor =~ /(?m)^version="([^"]+)"/)[0][1]
 version = "${modVersion}+mc1.21.1"
-base.archivesName = 'principia'
+base.archivesName = 'principia-foundation'
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
-sourceSets.main.resources.srcDir 'foundation/src/main/resources'
-['foundation', 'mechanics', 'optics'].each { name ->
-    sourceSets.main.java.srcDir "$name/src/main/java"
-}
-['api', 'runtime', 'mechanics', 'optics'].each { name ->
-    sourceSets.main.java.srcDir "../engine/$name/src/main/java"
-}
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+
+// Each optional adapter compiles with Foundation, never with its sibling.
+sourceSets {
+    main {
+        java.srcDirs = ['foundation/src/main/java', '../engine/api/src/main/java', '../engine/runtime/src/main/java']
+        resources.srcDirs = []
+    }
+    mechanics {}
+    optics {}
+}
+def subjects = [mechanics: sourceSets.mechanics, optics: sourceSets.optics]
+subjects.each { name, subject ->
+    subject.java.srcDirs = ["$name/src/main/java", "../engine/$name/src/main/java"]
+    subject.resources.srcDirs = []
+    subject.compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+    subject.runtimeClasspath += sourceSets.main.runtimeClasspath
+    def archive = tasks.register("${name}Jar", Jar) {
+        archiveBaseName = "principia-$name"
+        from subject.output
+    }
+    tasks.named('assemble') { dependsOn archive }
+}
+
+// One asset generator. Shared palette textures and the five socket items belong to Foundation.
+def owner = { String key ->
+    if (key in ['engineer_goggles','wrench','workshop'] || key.endsWith('_module')) return 'foundation'
+    key.startsWith('optical_') ? 'optics' : 'mechanics'
+}
+([foundation: sourceSets.main] + subjects).each { name, src ->
+    def meta = file("$name/src/main/resources/META-INF/neoforge.mods.toml")
+    tasks.named(src.processResourcesTaskName) {
+        inputs.property('release', modVersion)
+        from(meta) { into 'META-INF' }
+        from(resourcesRoot) {
+            exclude 'META-INF/**'
+            eachFile { entry ->
+                def path = entry.path
+                if (path.contains('/lang/')) {
+                    def translations = new groovy.json.JsonSlurper().parse(entry.file, 'UTF-8')
+                    def selected = translations.findAll { k, v -> owner(k.tokenize('.').last()) == name }
+                    def json = groovy.json.JsonOutput.toJson(selected)
+                    boolean written = false
+                    filter { line -> if (written) return null; written = true; return json }
+                } else if (path != 'pack.mcmeta') {
+                    def target = path.contains('/textures/block/') ? 'foundation' : owner(entry.name.takeBefore('.'))
+                    if (target != name) entry.exclude()
+                }
+            }
+            includeEmptyDirs = false
+        }
+        doFirst {
+            if (!meta.getText('UTF-8').contains("version=\"${modVersion}\"")) throw new GradleException("Version mismatch: $name")
+        }
+    }
+}
 neoForge {
     version = '21.1.252'
     runs {
         client { client() }
         server { server(); programArgument '--nogui' }
     }
-    mods { principia { sourceSet sourceSets.main } }
+    mods {
+        principia { sourceSet sourceSets.main }
+        principia_mechanics { sourceSet sourceSets.mechanics }
+        principia_optics { sourceSet sourceSets.optics }
+    }
 }

@@ -14,21 +14,21 @@ import net.minecraft.world.item.component.ItemContainerContents;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.registries.DeferredItem;
 
-final class Goggles extends Item implements Equipable {
-    enum Module {
+public final class Goggles extends Item implements Equipable {
+    public enum Module {
         IDENTITY("identification_module","基础识别","零件、轴向与规格",0xff93dfff),
         MOTION("kinematics_module","运动学","转速、线速度与旋向",0xff60e4c6),
         DRIVE("dynamics_module","动力学","整链负载、功率与动能",0xffffc373),
         PATH("structure_module","结构分析","辊缝、出料与故障定位",0xffc7adff),
         OPTICAL("optical_module","光学显示","输入、输出与光学性质",0xff8de6ff);
         final String id, name, description;
-        final int color;
+        public final int color;
         DeferredItem<Item> item;
         Module(String id,String name,String description,int color) {
             this.id=id; this.name=name; this.description=description; this.color=color;
         }
         int bit() { return 1<<ordinal(); }
-        boolean in(int mask) { return (bit()&mask)!=0; }
+        public boolean in(int mask) { return (bit()&mask)!=0; }
     }
     static final Module[] MODULES=Module.values();
     Goggles() { super(new Properties().stacksTo(1)); }
@@ -54,7 +54,7 @@ final class Goggles extends Item implements Equipable {
         }
         // Vanilla creative equip copies stacks. Move the actual goggles and installed parts instead.
         if (!player.getItemBySlot(EquipmentSlot.HEAD).isEmpty() || !player.canUseSlot(EquipmentSlot.HEAD)) {
-            if (!level.isClientSide()) MillTool.say(player,"请先腾出头盔栏。潜行右键可装卸模块。");
+            if (!level.isClientSide()) Wrench.say(player,"请先腾出头盔栏。潜行右键可装卸模块。");
             return InteractionResultHolder.fail(held);
         }
         player.setItemSlot(EquipmentSlot.HEAD,held.copy());

@@ -28,7 +28,25 @@ public final class MillTest {
     public MillTest() {
         // Installed server libraries skip NeoForge dev-only annotation discovery.
         if (net.neoforged.fml.loading.FMLLoader.isProduction() && Boolean.getBoolean("neoforge.gameTestServer")) {
-            net.minecraft.gametest.framework.GameTestRegistry.register(MillTest.class);
+            String profile = System.getProperty("principia.test.profile", "all");
+            if (profile.equals("all")) {
+                net.minecraft.gametest.framework.GameTestRegistry.register(MillTest.class);
+            } else {
+                var samples = switch (profile) {
+                    case "foundation" -> java.util.List.of("foundationTools");
+                    case "mechanics" -> java.util.List.of("foundationTools", "firstPlate");
+                    case "optics" -> java.util.List.of("foundationTools", "opticalTelemetry");
+                    default -> throw new IllegalArgumentException("Unknown installation: " + profile);
+                };
+                for (String sample : samples) {
+                    try {
+                        net.minecraft.gametest.framework.GameTestRegistry.register(
+                                MillTest.class.getMethod(sample, GameTestHelper.class));
+                    } catch (NoSuchMethodException e) {
+                        throw new IllegalStateException(e);
+                    }
+                }
+            }
             net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(
                     (net.neoforged.neoforge.event.tick.ServerTickEvent.Post event) ->
                             net.minecraft.gametest.framework.GameTestTicker.SINGLETON.tick());
@@ -90,6 +108,22 @@ public final class MillTest {
         p.gameMode.useItem(p,p.level(),glasses,InteractionHand.MAIN_HAND);
         h.assertTrue(p.getMainHandItem().isEmpty() && ItemStack.matches(p.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.HEAD),fullGoggles()),"Creative equip copied or lost goggles");
     }
+    @GameTest(template="empty",templateNamespace="principia_test",timeoutTicks=60)
+    public static void foundationTools(GameTestHelper h) {
+        String profile = System.getProperty("principia.test.profile", "all");
+        h.assertTrue(item("wrench") != net.minecraft.world.item.Items.AIR, "Missing wrench");
+        for (String subject : java.util.List.of("mechanics", "optics")) {
+            boolean expected = profile.equals("all") || profile.equals(subject);
+            boolean installed = net.neoforged.fml.ModList.get().isLoaded("principia_" + subject);
+            boolean registered = item(subject.equals("mechanics") ? "shaft" : "optical_source") != net.minecraft.world.item.Items.AIR;
+            h.assertTrue(expected == installed && installed == registered, "Unexpected registration: " + subject);
+        }
+        var player = h.makeMockServerPlayerInLevel();
+        player.setGameMode(GameType.CREATIVE);
+        equip(h, player);
+        h.succeed();
+    }
+
     // The test mod is compiled separately. Exercise the production snapshot and packet codec together.
     @SuppressWarnings("unchecked")
     private static String observe(GameTestHelper h,ServerLevel level,BlockPos at,double y,int mask) {
@@ -113,7 +147,7 @@ public final class MillTest {
     // Compare both shaft velocities on the same solver step instead.
     private static double shaftSpeed(ServerLevel level,BlockPos at) {
         try {
-            var data=Class.forName("principia.FactoryData");
+            var data=Class.forName("principia.mechanics.FactoryData");
             var of=data.getDeclaredMethod("of",ServerLevel.class);
             var lookup=data.getDeclaredMethod("lookup",BlockPos.class);
             var pos=data.getDeclaredMethod("pos",BlockPos.class);
@@ -132,7 +166,7 @@ public final class MillTest {
     }
     private static String benchStats(ServerLevel level,BlockPos pos) {
         try {
-            var data=Class.forName("principia.FactoryData");
+            var data=Class.forName("principia.mechanics.FactoryData");
             var of=data.getDeclaredMethod("of",ServerLevel.class);
             var lookup=data.getDeclaredMethod("lookup",BlockPos.class);
             var profiles=data.getDeclaredField("profiles");
@@ -1075,7 +1109,7 @@ public final class MillTest {
             h.assertTrue(only.contains("RPM") && !only.contains("出口") && !only.contains("辊隙") && !only.contains("整链") && !only.contains("光面"),"Module isolation");
             h.assertTrue(observe(h,level,roll,0,0).isEmpty(),"Unfitted goggles emitted data");
             try {
-                var held=Class.forName("principia.Meter").getDeclaredMethod("held",net.minecraft.world.entity.player.Player.class);
+                var held=Class.forName("principia.Observation").getDeclaredMethod("held",net.minecraft.world.entity.player.Player.class);
                 held.setAccessible(true);
                 var old=p.getMainHandItem();
                 String[] ids={"tachometer","torque_meter","power_meter"};
@@ -1202,7 +1236,7 @@ public final class MillTest {
     private static void adjust(Player player,int id,int action,double ratio) {
         var buf=new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
         try {
-            var type=Class.forName("principia.CvtMenu$Command");
+            var type=Class.forName("principia.mechanics.CvtMenu$Command");
             var create=type.getDeclaredConstructor(int.class,int.class,double.class);
             var field=type.getDeclaredField("CODEC");
             var handle=type.getDeclaredMethod("handle",Player.class);

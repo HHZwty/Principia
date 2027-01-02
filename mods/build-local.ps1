@@ -21,8 +21,15 @@ try {
     if ($LASTEXITCODE) { throw 'Mod compilation failed' }
     $descriptor = Get-Content -Raw -Encoding UTF8 foundation/src/main/resources/META-INF/neoforge.mods.toml
     if ($descriptor -notmatch '(?m)^version="([0-9A-Za-z.-]+)"') { throw 'Missing mod version' }
-    $jar = "../build/principia-$($Matches[1])+mc1.21.1.jar"
-    & "$Jdk/bin/jar" --create --file $jar -C $out . -C foundation/src/main/resources .
+    # The offline comparison build still bundles all three entry points in one mod file.
+    foreach ($subject in 'mechanics','optics') {
+        $part = Get-Content -Raw -Encoding UTF8 "$subject/src/main/resources/META-INF/neoforge.mods.toml"
+        $descriptor += "`n" + $part.Substring($part.IndexOf('[[mods]]'))
+    }
+    Copy-Item -Path 'foundation/src/main/resources/*' -Destination $out -Recurse
+    [IO.File]::WriteAllText("$out/META-INF/neoforge.mods.toml",$descriptor)
+    $jar = "../build/principia-bundle-$($Matches[1])+mc1.21.1.jar"
+    & "$Jdk/bin/jar" --create --file $jar -C $out .
     if ($LASTEXITCODE) { throw 'Packaging failed' }
     Get-Item $jar
 } finally {

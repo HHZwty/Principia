@@ -1,0 +1,211 @@
+package principia.mechanics;
+
+import principia.Observation;
+import industry.foundation.Axis;
+import industry.foundation.Pos;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
+import static principia.Goggles.Module.*;
+import static principia.Observation.*;
+import industry.core.*;
+import static principia.mechanics.FactoryData.*;
+
+final class MechanicalObservation {
+    private static Direction direction(Axis axis,int sign) {
+        return sign==0 ? null : Direction.fromAxisAndDirection(Direction.Axis.valueOf(axis.name()),
+                sign>0 ? Direction.AxisDirection.POSITIVE : Direction.AxisDirection.NEGATIVE);
+    }
+    private static String fmt(String pattern,Object... args) { return String.format(Locale.ROOT,pattern,args); }
+    static Observation sample(ServerLevel level,BlockHitResult hit,int mask) {
+        BlockPos at=hit.getBlockPos();
+        if (mask==0 || !level.hasChunkAt(at)) return null;
+        var meter=Meter.mode(mask);
+        BlockState targetState=level.getBlockState(at);
+        if (!(targetState.getBlock() instanceof MachineBlock b)) return null;
+        FactoryData data=of(level);
+        Workshop w=data.lookup(at);
+        Pos p=pos(at);
+        Part part=w==null ? null : w.partsView().get(p);
+        if (part==null) return null;
+        var rows=new ArrayList<Row>();
+        Pos cause=w.holdCause(p);
+        if (cause!=null) rows.add(new Row(ALERT,ChunkSafety.reason(level,cause),ChunkSafety.resident(level,cause)?"跨区块连接暂停":"邻区块未加载",8));
+        if (meter!=null) {
+            Meter.read(rows,meter,w,p,part);
+            return new Observation(level.dimension().location(),at,mask,List.copyOf(rows),null,null);
+        }
+        Direction rotation=null;
+        boolean frame=b.type==ComponentType.FRAME;
+        if (IDENTITY.in(mask)) {
+            String spec=switch (b.type) {
+                case LOAD_BENCH -> fmt("负载台 · %.0f kN·m",part.maxTorque()/1000);
+                case MOTOR -> fmt("创造动力源 · %.0f kN·m",part.maxTorque()/1000);
+                case TOOTHED_ROLL -> fmt("齿面轧辊 · Ø%.0f mm",part.radius()*2000);
+                case ROLL -> fmt("光面轧辊 · Ø%.0f mm",part.radius()*2000);
+                case GEAR_20,GEAR_40,GEAR_60 -> part.teeth()+" 齿齿轮";
+                case FINE_GEAR_30,FINE_GEAR_60 -> part.teeth()+" 齿细齿轮";
+                case SHEAR_FEED -> "旋剪送料辊";
+                case KNIFE_ROTOR -> "旋剪刀轴 · 单刀";
+                case FLYWHEEL -> fmt("飞轮 · %.0f kg·m²",part.inertia());
+                case CVT -> "无级变速箱"+(part.cvt().locked()?" · 目标已锁":"");
+                case SHAFT -> "传动轴";
+                case BEARING -> "轴承";
+                case MECHANICAL_SHEAR -> "机械剪板机";
+                case SMALL_PULLEY, PULLEY, LARGE_PULLEY -> fmt("带轮 Ø%.0f mm · %d 侧",part.radius()*2000,Integer.bitCount(part.beltLinks()));
+                case DRIVE_BELT -> "动力皮带 · 不运料";
+                case BELT -> "机械输送带";
+                case FRAME -> "支撑机架";
+            };
+            rows.add(new Row(IDENTITY.color,frame || b.type==ComponentType.DRIVE_BELT ? spec : spec+"  /  "+part.axis()+" 轴",spec,1));
+        }
+        if (b.type==ComponentType.DRIVE_BELT) {
+            if (MOTION.in(mask)) rows.add(new Row(MOTION.color,fmt("带速 %.3f m/s",Math.abs(w.speed(p))*part.radius())));
+            if (PATH.in(mask) || DRIVE.in(mask)) rows.add(new Row(PATH.color,w.locked(p) ? "传动锁死" : w.powered(p) ? "已接动力 · 查看带轮读数" : "未接动力"));
+            return new Observation(level.dimension().location(),at,mask,List.copyOf(rows),null,null);
+        }
+        if (frame) {
+            if (PATH.in(mask) || rows.isEmpty()) rows.add(new Row(PATH.in(mask)?PATH.color:0xffa8bfcb,"静态支撑 · 无转轴"));
+        } else {
+            if (MOTION.in(mask)) {
+                double omega=w.speed(p);
+                rotation=direction(part.axis(),(int)Math.signum(omega));
+                rows.add(new Row(MOTION.color,fmt("%+.1f RPM  /  %+.2f rad/s",omega*30/Math.PI,omega),fmt("%+.1f RPM",omega*30/Math.PI),3));
+                if (part.cvt()!=null) {
+                    var box=part.cvt();
+                    rows.add(new Row(MOTION.color,fmt("%.4f× → %.4f× · 输出 %+.2f RPM",box.ratio(),box.target(),omega*box.ratio()*30/Math.PI),
+                            fmt("%.4f× · %+.2f RPM",box.ratio(),omega*box.ratio()*30/Math.PI),4));
+                }
+                if (part.radius()>0) {
+                    String label=switch (b.type) {
+                        case SMALL_PULLEY, PULLEY, LARGE_PULLEY -> "轮缘线速";
+                        case BELT -> "带速";
+                        case SHEAR_FEED, MECHANICAL_SHEAR -> "送料";
+                        case KNIFE_ROTOR -> "刀尖";
+                        default -> "辊面线速";
+                    };
+                    double speed=Math.abs(omega)*part.radius();
+                    rows.add(new Row(MOTION.color,fmt("%s  %.3f m/s",label,speed),fmt("%.2f m/s",speed),b.type==ComponentType.BELT?4:0));
+                }
+            }
+            if (DRIVE.in(mask)) w.observe(p).ifPresent(train->{
+                var shaft=train.shaft();
+                rows.add(new Row(DRIVE.color,"整链折算 · 负载 / 启动能力","",0));
+                rows.add(new Row(DRIVE.color,fmt("%.2f / %.2f kN·m",shaft.requiredTorque()/1000,Math.abs(shaft.signedStartingTorque())/1000),fmt("负载 %.1f kN·m",shaft.requiredTorque()/1000),2));
+                rows.add(new Row(DRIVE.color,fmt("加工需求估算  %.2f kW",train.loadWatts()/1000),fmt("%.2f kW",train.loadWatts()/1000),1));
+                rows.add(new Row(DRIVE.color,fmt("阻尼 %.1f W  /  储能 %.2f kJ",train.lossWatts(),train.energyJ()/1000),"",0));
+            });
+        }
+        if (DRIVE.in(mask)) w.rating(p).ifPresent(r->{
+            boolean fast=r.speedFraction()>=.8;
+            rows.add(new Row(fast?ALERT:DRIVE.color,fmt("%s %.0f RPM · %.0f%%",r.governed()?"限速中":fast?"临近极限":"链限速",
+                    r.maxOmega()*30/Math.PI,100*r.speedFraction()),fmt("%s %.0f%%",r.governed()?"限速中":"转速",100*r.speedFraction()),fast?7:0));
+            if (fast) rows.add(new Row(ALERT,"限速件  "+block(r.limitingPart()).toShortString(),"",0));
+            if (r.loadFraction()>=.8) rows.add(new Row(ALERT,fmt("%s · 启动需求 %.0f%%",r.loadFraction()>=1?"过载":"高负载",100*r.loadFraction())));
+        });
+        Path path=null;
+        if (PATH.in(mask) && !frame) {
+            if (w.locked(p)) rows.add(new Row(ALERT,"传动锁死 · 检查传动比闭环"));
+            if (part.isRoll()) path=inspect(level,data,w,hit,rows);
+            else if (b.type.horizontalFeed()) path=belt(level,w,p,rows);
+            else if (!w.locked(p)) rows.add(w.powered(p) ? new Row(PATH.color,"传动链 · 已接动力") : new Row(ALERT,"传动链 · 未接动力"));
+        }
+        return new Observation(level.dimension().location(),at,mask,List.copyOf(rows),rotation,path);
+    }
+    private static Path belt(ServerLevel level,Workshop w,Pos p,List<Row> rows) {
+        Lane lane=Conveyor.lane(w,p);
+        var reading=w.read(lane).orElseThrow();
+        int sign=w.batchDirection(lane);
+        if (sign==0) sign=Conveyor.sign(w,lane);
+        int stop=w.cutLengthMm(lane);
+        boolean shear=stop!=0;
+        boolean rotary=w.partsView().get(p).kind()==Kind.SHEAR_FEED;
+        boolean stopped=(shear || rotary) && of(level).stopped(p);
+        if (rotary) {
+            boolean fault=w.rotaryShear(lane).pitchMm()==0;
+            if (!stopped) {
+                String status=Conveyor.rotaryStatus(w,lane);
+                rows.add(new Row(fault?ALERT:PATH.color,status,status,fault?7:5));
+            }
+            reading.piece().map(Steel::from).ifPresent(s->rows.add(new Row(PATH.color,"机内 "+s.dimensions(),"",0)));
+            if (!stopped && fault && sign==0) return null;
+        }
+        if (shear) {
+            rows.add(new Row(PATH.color,fmt("定尺 %d mm · 刀具 ≤ 20 mm",stop),fmt("定尺 %d mm",stop),5));
+            reading.piece().map(Steel::from).ifPresent(s->rows.add(new Row(PATH.color,"机内 "+s.dimensions(),"",0)));
+        }
+        String noPower=shear || rotary?"剪板机未接动力":"带轮未接动力";
+        if (sign==0) { rows.add(new Row(ALERT,stopped ? "制动停机" : noPower)); return null; }
+        BlockPos inlet=block(w.port(lane,-sign).pos()), exit=block(w.port(lane,sign).pos());
+        boolean blocked=reading.state()==Workshop.State.OUTPUT_BLOCKED ||
+                (w.receiver(lane,sign)==null && !MillOutput.clear(level,exit));
+        boolean scrapBlocked=shear && reading.piece().map(Steel::from)
+                .filter(s->s.units()>s.gauge()*stop && s.units()<2*s.gauge()*stop).isPresent()
+                && !MillOutput.clear(level,block(p).below());
+        blocked |= scrapBlocked;
+        String status;
+        if (stopped) status="制动停机";
+        else if (!w.powered(p)) status=noPower;
+        else if (reading.state()==Workshop.State.WRONG_DIRECTION) status="逆向 · 请取回";
+        else if (scrapBlocked) status="下方余料口受阻";
+        else if (blocked) status=shear || rotary ? "出口受阻" : "出口受阻 · "+Conveyor.blockage(level,w,lane,sign,reading);
+        else if (w.reserved(lane)) status="连轧占用 · 上游退料";
+        else if (reading.piece().isEmpty()) status=shear || rotary?"空仓":"空带";
+        else if (reading.state()==Workshop.State.STALLED) status="堵转 · 检查扭矩";
+        else if (rotary && reading.state()==Workshop.State.WAITING) status="等待刀轴对位";
+        else status=fmt(rotary?"刀轴进度 %.0f%%":shear?"定尺送料 %.0f%%":"输送 %.0f%%",reading.progress()*100);
+        boolean fault=blocked || !w.powered(p) || reading.state()==Workshop.State.STALLED || reading.state()==Workshop.State.WRONG_DIRECTION;
+        rows.add(new Row(fault?ALERT:PATH.color,status,status,fault?7:4));
+        rows.add(new Row(PATH.color,"入口 "+inlet.toShortString(),"",0));
+        rows.add(new Row(blocked?ALERT:PATH.color,"出口 "+exit.toShortString(),"",0));
+        if (blocked && (shear || rotary)) rows.add(new Row(ALERT,shear?"查前方出料口及下方余料口":"查下游动力、方向、自动送料与辊隙","",0));
+        return new Path(block(p),Direction.UP,direction(lane.axis(),sign),inlet,exit,blocked,null);
+    }
+    private static Path inspect(ServerLevel level,FactoryData data,Workshop w,BlockHitResult hit,List<Row> rows) {
+        Nip nip=MillTool.find(w,hit.getBlockPos(),hit.getLocation());
+        if (nip==null) { rows.add(new Row(ALERT,"未配对 · 检查平行辊与区块")); return null; }
+        Lane lane=Lane.of(nip);
+        var d=w.diagnose(lane).orElseThrow();
+        var c=data.lookup(nip);
+        if (c==null) c=new MillControl();
+        var reading=d.reading();
+        boolean pending=c.pending(w,nip)!=null, occupied=reading.piece().isPresent();
+        int sign=occupied || pending ? c.batchSign(nip) : c.sign(w,nip);
+        var status=MillMenu.status(w,nip,c,reading,pending,d.missingSupports());
+        rows.add(new Row(PATH.color,fmt("%s  /  辊隙 %.1f mm",MillTool.title(w,nip),d.gapM()*1000),fmt("%s %.1f mm",MillTool.title(w,nip).replace("轧机 · ","").replace("轧机控制台","辊隙"),d.gapM()*1000),4));
+        boolean fault=switch(status) { case IDLE,RUNNING,STOPPED,FINISH,DUAL -> false; default -> true; };
+        String progress=pending ? " · 成品待取" : occupied ? fmt(" · %.0f%%",Math.floor(reading.progress()*100+1e-9)) : "";
+        rows.add(new Row(fault?ALERT:PATH.color,status.label+progress,status.label+progress,fault?7:4));
+        w.strip(lane).ifPresent(s->{
+            String ratio=fmt("%d架 %d→%d  %.3f → %.3f",s.stands(),s.pair(),s.pair()+1,s.actualRatio(),s.targetRatio());
+            rows.add(new Row(fault?ALERT:PATH.color,ratio+" · 线速比",ratio,6));
+            rows.add(new Row(PATH.color,fmt("本跨 %.0f mm · 已咬入 %.1f mm",s.spacingM()*1000,s.consumedM()*1000),"",1));
+        });
+        BlockPos support=null;
+        if (!d.missingSupports().isEmpty()) {
+            support=block(d.missingSupports().getFirst());
+            rows.add(new Row(ALERT,"查轴承与机架  "+support.toShortString(),"查轴承与机架",5));
+        }
+        boolean blocked=pending || reading.state()==Workshop.State.OUTPUT_BLOCKED;
+        Direction feed=direction(nip.feedAxis(),sign);
+        BlockPos inlet=block(nip.anchor()), exit=inlet;
+        if (feed!=null) {
+            inlet=block(w.port(lane,-sign).pos());
+            rows.add(new Row(PATH.color,(c.auto?"自动":"手动")+"入口 "+(sign>0?"-":"+")+nip.feedAxis()+"  "+inlet.toShortString(),"",0));
+            Lane next=w.port(lane,sign);
+            exit=block(next.pos());
+            boolean downstream=w.receiver(lane,sign)!=null;
+            boolean loaded=level.isInWorldBounds(exit) && level.hasChunkAt(exit);
+            blocked |= !downstream && (!loaded || !level.isEmptyBlock(exit));
+            String label=!loaded?"出口不可用":blocked?"出口受阻":downstream?"下游":"出口";
+            rows.add(new Row(blocked?ALERT:PATH.color,label+" "+(sign>0?"+":"-")+nip.feedAxis()+"  "+exit.toShortString(),label+" "+(sign>0?"+":"-")+nip.feedAxis(),blocked?5:0));
+        }
+        return new Path(block(nip.anchor()),direction(nip.normal(),1),feed,inlet,exit,blocked,support);
+    }
+}
